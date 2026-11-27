@@ -153,7 +153,7 @@
           <input id="matched-search" type="search" placeholder="Search selectors, properties, values…" aria-label="Search matched CSS rules">
           <div class="matched-filter-row">
             <label>Impact<select id="matched-impact"><option value="all">All rules</option><option value="true">Effective</option><option value="false">Not affecting</option></select></label>
-            <label>Category<select id="matched-category"><option value="all">All categories</option><option value="fonts">Fonts &amp; text</option><option value="layout">Layout</option><option value="colors">Colors</option><option value="spacing">Spacing &amp; sizing</option><option value="effects">Borders &amp; effects</option><option value="other">Other</option></select></label>
+            <details class="category-filter"><summary>Categories <span>(select any)</span></summary><div class="category-options">${[["fonts", "Fonts & text"], ["layout", "Layout"], ["colors", "Colors"], ["spacing", "Spacing & sizing"], ["effects", "Borders & effects"], ["other", "Other"]].map(([value, label]) => `<label><input type="checkbox" value="${value}">${label}</label>`).join("")}</div></details>
           </div>
           <details class="state-filter"><summary>States <span>(select any)</span></summary><div class="state-options"><label><input type="checkbox" value="base">Base</label>${states.map((state) => `<label><input type="checkbox" value="${state}">${stateLabel(state)}</label>`).join("")}</div></details>
           <div class="matched-result-count" id="matched-result-count"></div>
@@ -173,27 +173,65 @@
 
       const search = shadow.getElementById("matched-search");
       const impact = shadow.getElementById("matched-impact");
-      const category = shadow.getElementById("matched-category");
       const cards = [...bodyEl.querySelectorAll(".matched-rule")];
       const count = shadow.getElementById("matched-result-count");
       const stateInputs = [...bodyEl.querySelectorAll(".state-options input")];
+      const categoryInputs = [...bodyEl.querySelectorAll(".category-options input")];
+      const clearHighlights = (root) => root.querySelectorAll("mark.search-hit").forEach((mark) => {
+        const parent = mark.parentNode;
+        mark.replaceWith(document.createTextNode(mark.textContent));
+        parent?.normalize();
+      });
+      const highlightMatches = (root, query) => {
+        if (!query) return;
+        const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+        const textNodes = [];
+        while (walker.nextNode()) {
+          const node = walker.currentNode;
+          if (node.parentElement?.closest(".css-line-copy, mark.search-hit")) continue;
+          if (node.nodeValue.toLowerCase().includes(query)) textNodes.push(node);
+        }
+        const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const matcher = new RegExp(escaped, "gi");
+        textNodes.forEach((node) => {
+          const fragment = document.createDocumentFragment();
+          let last = 0;
+          for (const match of node.nodeValue.matchAll(matcher)) {
+            fragment.append(document.createTextNode(node.nodeValue.slice(last, match.index)));
+            const mark = document.createElement("mark");
+            mark.className = "search-hit";
+            mark.textContent = match[0];
+            fragment.append(mark);
+            last = match.index + match[0].length;
+          }
+          fragment.append(document.createTextNode(node.nodeValue.slice(last)));
+          node.replaceWith(fragment);
+        });
+      };
       const applyFilters = () => {
         const query = search.value.trim().toLowerCase();
         const selectedStates = stateInputs.filter((input) => input.checked).map((input) => input.value);
+        const selectedCategories = categoryInputs.filter((input) => input.checked).map((input) => input.value);
         let visible = 0;
         cards.forEach((card) => {
           const cardStates = card.dataset.states.split(" ");
+          const cardCategories = card.dataset.category.split(" ");
           const matches = (!query || card.dataset.search.includes(query))
             && (impact.value === "all" || card.dataset.effective === impact.value)
-            && (category.value === "all" || card.dataset.category.split(" ").includes(category.value))
+            && (!selectedCategories.length || selectedCategories.some((category) => cardCategories.includes(category)))
             && (!selectedStates.length || selectedStates.some((state) => cardStates.includes(state)));
           card.hidden = !matches;
-          if (matches) visible++;
+          clearHighlights(card);
+          if (matches) {
+            visible++;
+            highlightMatches(card, query);
+          }
         });
+        categoryInputs.forEach((input) => input.closest("label")?.classList.toggle("selected", input.checked));
         count.textContent = `${visible} of ${cards.length} rules`;
       };
-      if (search && impact && category && count) {
-        [search, impact, category, ...stateInputs].forEach((control) => control.addEventListener("input", applyFilters));
+      if (search && impact && count) {
+        [search, impact, ...stateInputs, ...categoryInputs].forEach((control) => control.addEventListener("input", applyFilters));
         applyFilters();
       }
     };

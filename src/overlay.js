@@ -17,7 +17,7 @@
       );
     };
 
-    const draw = (el, { mouseEvent = null, isPinned = false, highlightZone = null } = {}) => {
+    const draw = (el, { mouseEvent = null, isPinned = false, highlightZone = null, showBoxModel = true } = {}) => {
       if (!el) {
         hide();
         return;
@@ -30,22 +30,22 @@
       const pt = num(cs.paddingTop), pr = num(cs.paddingRight), pb = num(cs.paddingBottom), pl = num(cs.paddingLeft);
 
       Object.assign(ovMargin.style, {
-        display: "block",
+        display: showBoxModel ? "block" : "none",
         top: `${r.top - mt}px`, left: `${r.left - ml}px`,
         width: `${r.width + ml + mr}px`, height: `${r.height + mt + mb}px`
       });
       Object.assign(ovBorder.style, {
-        display: "block",
+        display: showBoxModel ? "block" : "none",
         top: `${r.top}px`, left: `${r.left}px`,
         width: `${r.width}px`, height: `${r.height}px`
       });
       Object.assign(ovPadding.style, {
-        display: "block",
+        display: showBoxModel ? "block" : "none",
         top: `${r.top + bt}px`, left: `${r.left + bl}px`,
         width: `${Math.max(0, r.width - bl - br)}px`, height: `${Math.max(0, r.height - bt - bb)}px`
       });
       Object.assign(ovContent.style, {
-        display: "block",
+        display: showBoxModel ? "block" : "none",
         top: `${r.top + bt + pt}px`, left: `${r.left + bl + pl}px`,
         width: `${Math.max(0, r.width - bl - br - pl - pr)}px`, height: `${Math.max(0, r.height - bt - bb - pt - pb)}px`
       });
@@ -56,8 +56,8 @@
       });
 
       [[ovMargin, "margin"], [ovBorder, "border"], [ovPadding, "padding"], [ovContent, "content"]].forEach(([layer, zone]) => {
-        layer.style.opacity = highlightZone && highlightZone !== zone ? "0.16" : "1";
-        layer.style.outline = highlightZone === zone ? "2px solid #1a73e8" : "none";
+        layer.style.opacity = showBoxModel && highlightZone && highlightZone !== zone ? "0.16" : "1";
+        layer.style.outline = showBoxModel && highlightZone === zone ? "2px solid #1a73e8" : "none";
       });
 
       if (mouseEvent && !isPinned) {

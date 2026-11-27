@@ -9,6 +9,7 @@
   let hoveredEl = null;
   let activeEl = null;
   let paused = false;
+  let altHeld = false;
   let continuousInspect = false;
   let dockSide = "right";
   const THEMES = ["light", "black"];
@@ -68,22 +69,23 @@
   const overlay = window.__ZenSpect.createOverlay(shadow);
   const panelCtrl = window.__ZenSpect.createPanel(shadow, {
     onStyleChange: (el) => {
-      if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl) });
+      if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl), showBoxModel: !pinnedEl || altHeld });
     },
     onBoxModelHover: (el, zone) => {
-      if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl), highlightZone: zone });
+      if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl), highlightZone: zone, showBoxModel: !pinnedEl || altHeld });
     },
     onSelectParent: () => {
       if (activeEl?.parentElement && activeEl.parentElement !== document.documentElement) {
         pinnedEl = activeEl.parentElement;
         activeEl = pinnedEl;
-        overlay.draw(activeEl, { isPinned: true });
+        overlay.draw(activeEl, { isPinned: true, showBoxModel: altHeld });
         panelCtrl.renderInspect(activeEl, true);
         panelCtrl.setStatus("Pinned parent. Esc to unpin.");
       }
     },
     onUnpin: () => {
       pinnedEl = null;
+      if (activeEl && !paused) overlay.draw(activeEl, { showBoxModel: true });
       panelCtrl.setStatus("Hover to inspect, click to pin.");
       panelCtrl.renderInspect(activeEl, false);
     }
@@ -115,15 +117,20 @@
     e.stopPropagation();
     pinnedEl = hoveredEl;
     activeEl = pinnedEl;
-    overlay.draw(pinnedEl, { isPinned: true });
+    overlay.draw(pinnedEl, { isPinned: true, showBoxModel: altHeld });
     panelCtrl.renderInspect(pinnedEl, true);
     panelCtrl.setStatus("Element pinned. Esc to unpin.");
   };
 
   const onKeyDown = (e) => {
+    if (e.key === "Alt" && !altHeld) {
+      altHeld = true;
+      if (pinnedEl && activeEl && !paused) overlay.draw(activeEl, { isPinned: true, showBoxModel: true });
+    }
     if (e.key === "Escape") {
       if (pinnedEl) {
         pinnedEl = null;
+        if (activeEl && !paused) overlay.draw(activeEl, { showBoxModel: true });
         panelCtrl.setStatus("Hover to inspect, click to pin.");
         panelCtrl.renderInspect(activeEl, false);
       } else {
@@ -132,8 +139,20 @@
     }
   };
 
+  const onKeyUp = (e) => {
+    if (e.key !== "Alt" || !altHeld) return;
+    altHeld = false;
+    if (activeEl && !paused) overlay.draw(activeEl, { isPinned: Boolean(pinnedEl), showBoxModel: !pinnedEl });
+  };
+
+  const onWindowBlur = () => {
+    if (!altHeld) return;
+    altHeld = false;
+    if (activeEl && !paused) overlay.draw(activeEl, { isPinned: Boolean(pinnedEl), showBoxModel: !pinnedEl });
+  };
+
   const onScrollOrResize = () => {
-    if (activeEl && !paused) overlay.draw(activeEl, { isPinned: Boolean(pinnedEl) });
+    if (activeEl && !paused) overlay.draw(activeEl, { isPinned: Boolean(pinnedEl), showBoxModel: !pinnedEl || altHeld });
   };
 
   btnTheme.addEventListener("click", () => {
@@ -157,7 +176,7 @@
         : "Hover to inspect, click to pin."
     );
     if (paused) overlay.hide();
-    else if (activeEl) overlay.draw(activeEl, { isPinned: Boolean(pinnedEl) });
+    else if (activeEl) overlay.draw(activeEl, { isPinned: Boolean(pinnedEl), showBoxModel: !pinnedEl || altHeld });
   });
 
   btnContinuous.addEventListener("click", () => {
@@ -187,6 +206,8 @@
     document.removeEventListener("mousemove", onMouseMove, true);
     document.removeEventListener("click", onClick, true);
     document.removeEventListener("keydown", onKeyDown, true);
+    document.removeEventListener("keyup", onKeyUp, true);
+    window.removeEventListener("blur", onWindowBlur, true);
     window.removeEventListener("scroll", onScrollOrResize, true);
     window.removeEventListener("resize", onScrollOrResize, true);
     panelCtrl.cleanup();
@@ -198,6 +219,8 @@
   document.addEventListener("mousemove", onMouseMove, true);
   document.addEventListener("click", onClick, true);
   document.addEventListener("keydown", onKeyDown, true);
+  document.addEventListener("keyup", onKeyUp, true);
+  window.addEventListener("blur", onWindowBlur, true);
   window.addEventListener("scroll", onScrollOrResize, true);
   window.addEventListener("resize", onScrollOrResize, true);
 
