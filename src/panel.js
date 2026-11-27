@@ -36,14 +36,30 @@
 
     const sourceMarkup = (details, alwaysShow = false) => {
       if (!alwaysShow && !details.sources.length && !details.testId && !Object.keys(details.props).length) return "";
-      const files = details.sources.length
-        ? `<ol class="source-list">${details.sources.map((source) => {
-          const openable = source.file.startsWith("/") || /^[a-z]:\//i.test(source.file);
-          const vscodeHref = openable
-            ? `vscode://file/${encodeURI(source.file.replace(/^\/+/, ""))}:${source.line}`
-            : "";
-          return `<li><code>${escapeHtml(source.path)}:${source.line}</code><button class="source-copy" data-copy-source="${escapeHtml(source.path)}:${source.line}" title="Copy relative path">Copy</button>${openable ? `<a class="source-open" href="${escapeHtml(vscodeHref)}" title="Open in VS Code">VS Code</a>` : ""}</li>`;
-        }).join("")}</ol>`
+      const renderSourceNode = (sources, index = 0) => {
+        const source = sources[index];
+        const parts = source.path.split("/");
+        const file = parts.pop();
+        const folders = ["src", ...parts].join("/") + "/";
+        const openable = source.file.startsWith("/") || /^[a-z]:\//i.test(source.file);
+        const vscodeHref = openable
+          ? `vscode://file/${encodeURI(source.file.replace(/^\/+/, ""))}:${source.line}`
+          : "";
+        const isSelected = index === sources.length - 1;
+        return `<li class="source-tree-node">
+          <div class="source-tree-entry">
+            <span class="tree-branch">└──</span>
+            <code class="tree-location" title="${escapeHtml(source.path)}:${source.line}"><span class="tree-folders">${escapeHtml(folders)}</span><span class="tree-file">${escapeHtml(file)}:${source.line}</span></code>
+            ${isSelected ? `<span class="tree-current">selected</span>` : ""}
+            <button class="source-copy" data-copy-source="${escapeHtml(source.path)}:${source.line}" title="Copy relative path">Copy</button>
+            ${openable ? `<a class="source-open" href="${escapeHtml(vscodeHref)}" title="Open in VS Code">Open</a>` : ""}
+          </div>
+          ${index < sources.length - 1 ? `<ul class="source-tree-child">${renderSourceNode(sources, index + 1)}</ul>` : ""}
+        </li>`;
+      };
+      const callerFirst = details.sources.slice().reverse();
+      const files = callerFirst.length
+        ? `<ul class="source-tree">${renderSourceNode(callerFirst)}</ul>`
         : `<div class="source-empty">${escapeHtml(({
           "no-fiber": "No React Fiber was found on this element. Select an element rendered by a React app (or the page is not using React).",
           "container-only": "React root found, but this element has no Fiber (it was not rendered by React, e.g. portal/third-party DOM).",
@@ -53,7 +69,7 @@
         })[details.status] || "No React source file was detected.")}</div>`;
       const props = Object.entries(details.props).map(([name, value]) => `<span class="prop-chip"><b>${escapeHtml(name)}</b> ${escapeHtml(value)}</span>`).join("");
       const testId = details.testId ? `<span class="prop-chip"><b>data-testid</b> ${escapeHtml(details.testId)}</span>` : "";
-      return `<div class="react-source"><div class="source-title">React source <span>up to 3 project owners</span></div>${files}${props || testId ? `<div class="props-peek">${props}${testId}</div>` : ""}</div>`;
+      return `<div class="react-source"><div class="source-title">React call tree <span>caller → selected element</span></div>${files}${props || testId ? `<div class="props-peek">${props}${testId}</div>` : ""}</div>`;
     };
 
     const attachSourceCopyHandlers = () => {

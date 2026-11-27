@@ -11,12 +11,14 @@
   let paused = false;
   let continuousInspect = false;
   let dockSide = "right";
-  const THEMES = ["light", "midnight", "aurora", "sand"];
-  const THEME_ICONS = { light: "☀", midnight: "☾", aurora: "✦", sand: "◐" };
+  const THEMES = ["light", "black"];
+  const THEME_ICONS = { light: "☀", black: "☾" };
+  const THEME_NAMES = { light: "White", black: "Zen Black" };
   let themeIdx = window.matchMedia?.("(prefers-color-scheme: dark)").matches ? 1 : 0;
 
   const host = document.createElement("div");
   host.id = HOST_ID;
+  host.dataset.theme = THEMES[themeIdx];
   Object.assign(host.style, {
     position: "fixed",
     inset: "0",
@@ -38,12 +40,11 @@
     <div id="panel" data-theme="${THEMES[themeIdx]}">
       <div id="topbar" class="topbar">
         <div class="brand">
-          <span class="brand-mark">Z</span>
           <span>ZenSpect</span>
           <span class="stage-badge">v1</span>
         </div>
         <div class="win-btns">
-          <button id="btn-theme" class="icon-btn" title="Switch theme (Light · Midnight · Aurora · Sand)">${THEME_ICONS[THEMES[themeIdx]]}</button>
+          <button id="btn-theme" class="icon-btn" title="Switch between White and Zen Black themes">${THEME_ICONS[THEMES[themeIdx]]}</button>
           <button id="btn-pause" class="icon-btn" title="Pause inspection to interact with page">⏸</button>
           <button id="btn-continuous" class="icon-btn" title="Keep inspecting while hovering after pinning" aria-label="Continuous inspection" aria-pressed="false">⟳</button>
           <button id="btn-dock" class="icon-btn" title="Dock Left / Right">⇄</button>
@@ -135,9 +136,10 @@
   btnTheme.addEventListener("click", () => {
     themeIdx = (themeIdx + 1) % THEMES.length;
     const theme = THEMES[themeIdx];
+    host.dataset.theme = theme;
     panelCtrl.panel.dataset.theme = theme;
     btnTheme.textContent = THEME_ICONS[theme];
-    panelCtrl.showToast(`Theme: ${theme}`);
+    panelCtrl.showToast(`Theme: ${THEME_NAMES[theme]}`);
   });
 
   btnPause.addEventListener("click", () => {
