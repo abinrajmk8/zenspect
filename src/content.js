@@ -70,6 +70,9 @@
     onStyleChange: (el) => {
       if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl) });
     },
+    onBoxModelHover: (el, zone) => {
+      if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl), highlightZone: zone });
+    },
     onSelectParent: () => {
       if (activeEl?.parentElement && activeEl.parentElement !== document.documentElement) {
         pinnedEl = activeEl.parentElement;

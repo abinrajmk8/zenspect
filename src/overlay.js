@@ -17,7 +17,7 @@
       );
     };
 
-    const draw = (el, { mouseEvent = null, isPinned = false } = {}) => {
+    const draw = (el, { mouseEvent = null, isPinned = false, highlightZone = null } = {}) => {
       if (!el) {
         hide();
         return;
@@ -53,6 +53,11 @@
         display: "block",
         top: `${r.top}px`, left: `${r.left}px`,
         width: `${r.width}px`, height: `${r.height}px`
+      });
+
+      [[ovMargin, "margin"], [ovBorder, "border"], [ovPadding, "padding"], [ovContent, "content"]].forEach(([layer, zone]) => {
+        layer.style.opacity = highlightZone && highlightZone !== zone ? "0.16" : "1";
+        layer.style.outline = highlightZone === zone ? "2px solid #1a73e8" : "none";
       });
 
       if (mouseEvent && !isPinned) {

@@ -257,57 +257,127 @@
 
   const buildCssSnippet = (el, r, cs, modifiedProperties = []) => {
     const selector = getSelector(el);
-    const declarations = new Map();
-    const readRules = (rules) => {
-      for (const rule of rules) {
-        if (rule.cssRules) {
-          try { readRules(rule.cssRules); } catch (_) { /* inaccessible nested rules */ }
-          continue;
-        }
-        if (!rule.selectorText || !rule.style) continue;
-        let matches = false;
-        try { matches = el.matches(rule.selectorText); } catch (_) { /* unsupported selector */ }
-        if (!matches) continue;
-        for (const property of rule.style) {
-          declarations.set(property, rule.style.getPropertyValue(property).trim());
-        }
-      }
-    };
-    for (const sheet of document.styleSheets) {
-      try { readRules(sheet.cssRules); } catch (_) { /* cross-origin stylesheet */ }
-    }
-    for (const property of el.style) {
-      declarations.set(property, el.style.getPropertyValue(property).trim());
-    }
-
-    const authored = (property, fallback) => declarations.get(property) || fallback;
-    const colorHex = rgbToHex(cs.color);
-    const bgHex = rgbToHex(cs.backgroundColor);
+    const backgroundColor = rgbToHex(cs.backgroundColor) === "transparent" ? "" : cs.backgroundColor;
     const lines = [
-      ["width", authored("width", `${fmtPx(r.width)}px`)],
-      ["height", authored("height", `${fmtPx(r.height)}px`)],
-      ["padding", authored("padding", cs.padding)],
-      ["margin", authored("margin", cs.margin)],
-      ["font-family", authored("font-family", cs.fontFamily)],
-      ["font-size", authored("font-size", cs.fontSize)],
-      ["font-weight", authored("font-weight", cs.fontWeight)],
-      ["line-height", authored("line-height", cs.lineHeight)],
-      ["display", authored("display", cs.display)],
-      ["gap", authored("gap", cs.gap)],
-      ["color", authored("color", colorHex)],
-      ...(bgHex !== "transparent" ? [["background-color", authored("background-color", bgHex)]] : []),
-      ["border-radius", authored("border-radius", cs.borderRadius)],
-      ...(cs.boxShadow !== "none" ? [["box-shadow", authored("box-shadow", cs.boxShadow)]] : [])
+      ["width", cs.width || `${fmtPx(r.width)}px`],
+      ["height", cs.height || `${fmtPx(r.height)}px`],
+      ["padding", cs.padding],
+      ["margin", cs.margin],
+      ["font-family", cs.fontFamily],
+      ["font-size", cs.fontSize],
+      ["font-weight", cs.fontWeight],
+      ["line-height", cs.lineHeight],
+      ["display", cs.display],
+      ["gap", cs.gap],
+      ["color", cs.color],
+      ...(backgroundColor ? [["background-color", backgroundColor]] : []),
+      ...(cs.backgroundImage !== "none" ? [["background-image", cs.backgroundImage]] : []),
+      ["border-radius", cs.borderRadius],
+      ...(cs.boxShadow !== "none" ? [["box-shadow", cs.boxShadow]] : [])
     ];
     const included = new Set(lines.map(([property]) => property));
     for (const property of modifiedProperties) {
       if (included.has(property)) continue;
-      const value = authored(property, cs.getPropertyValue(property));
+      const value = cs.getPropertyValue(property) || el.style.getPropertyValue(property);
       if (!value) continue;
       lines.push([property, value]);
       included.add(property);
     }
     return `${selector} {\n${lines.map(([property, value]) => `  ${property}: ${value};`).join("\n")}\n}`;
+  };
+
+  const splitDeclarations = (cssText) => {
+    const declarations = [];
+    let start = 0, depth = 0, quote = "", escaped = false;
+    for (let i = 0; i < cssText.length; i++) {
+      const char = cssText[i];
+      if (escaped) { escaped = false; continue; }
+      if (char === "\\") { escaped = true; continue; }
+      if (quote) { if (char === quote) quote = ""; continue; }
+      if (char === "'" || char === '"') { quote = char; continue; }
+      if (char === "(" || char === "[" || char === "{") depth++;
+      else if (char === ")" || char === "]" || char === "}") depth = Math.max(0, depth - 1);
+      else if (char === ";" && depth === 0) {
+        const declaration = cssText.slice(start, i).trim();
+        if (declaration) declarations.push(declaration);
+        start = i + 1;
+      }
+    }
+    const last = cssText.slice(start).trim();
+    if (last) declarations.push(last);
+    return declarations;
+  };
+
+  const getMatchedCssRules = (el) => {
+    const rules = [];
+    const inaccessibleStylesheets = new Set();
+    const root = safe(() => el.getRootNode(), document);
+    const sheets = new Set([
+      ...Array.from(document.styleSheets),
+      ...safe(() => Array.from(document.adoptedStyleSheets || []), []),
+      ...safe(() => Array.from(root.styleSheets || []), []),
+      ...safe(() => Array.from(root.adoptedStyleSheets || []), [])
+    ]);
+    const readRules = (ruleList, owner, source, conditions = []) => {
+      for (const rule of ruleList) {
+        const constructorName = safe(() => rule.constructor.name, "");
+        const conditionText = safe(() => rule.conditionText, "");
+        if (conditionText && constructorName === "CSSMediaRule") {
+          try { if (!window.matchMedia(conditionText).matches) continue; } catch (_) { /* show unknown conditions */ }
+        }
+        if (conditionText && constructorName === "CSSSupportsRule") {
+          try { if (!CSS.supports(conditionText)) continue; } catch (_) { /* show unknown conditions */ }
+        }
+
+        if (rule.selectorText && rule.style) {
+          let matches = false;
+          let inactiveState = false;
+          try { matches = owner.matches(rule.selectorText); } catch (_) { /* unsupported selector */ }
+          if (!matches) {
+            const withoutState = rule.selectorText.replace(/:(?:hover|active|focus-visible|focus-within|focus|visited)\b/gi, "");
+            if (withoutState !== rule.selectorText) {
+              try { matches = owner.matches(withoutState); inactiveState = matches; } catch (_) { /* unsupported selector */ }
+            }
+          }
+          const declarations = splitDeclarations(safe(() => rule.style.cssText, ""));
+          if (matches && declarations.length) {
+            rules.push({
+              selector: rule.selectorText,
+              declarations,
+              conditions,
+              source,
+              inheritedFrom: owner === el ? "" : getSelector(owner),
+              inactiveState
+            });
+          }
+        }
+
+        const nested = safe(() => rule.cssRules, null);
+        if (nested) {
+          const header = safe(() => rule.cssText.split("{")[0].trim(), "");
+          const nextConditions = header.startsWith("@") ? [...conditions, header] : conditions;
+          try { readRules(nested, owner, source, nextConditions); } catch (_) { /* inaccessible nested rules */ }
+        }
+      }
+    };
+
+    for (let owner = el; owner; owner = owner.parentElement) {
+      if (owner === el || owner.style?.length) {
+        rules.push({
+          selector: "element.style",
+          declarations: splitDeclarations(owner.style.cssText),
+          conditions: [],
+          source: "",
+          inheritedFrom: owner === el ? "" : getSelector(owner),
+          inactiveState: false
+        });
+      }
+      for (const sheet of sheets) {
+        try { readRules(sheet.cssRules, owner, sheet.href || "<style>"); }
+        catch (_) { inaccessibleStylesheets.add(sheet); }
+      }
+    }
+    return { rules, inaccessibleStylesheets: inaccessibleStylesheets.size };
   };
 
   const escapeHtml = (value) => value.replace(/[&<>"']/g, (char) => ({
@@ -351,6 +421,7 @@
     getReactComponent,
     getReactDetails,
     buildCssSnippet,
+    getMatchedCssRules,
     highlightCss
   };
 })();

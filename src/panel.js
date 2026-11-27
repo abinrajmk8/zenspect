@@ -2,7 +2,7 @@
   window.__ZenSpect = window.__ZenSpect || {};
 
   window.__ZenSpect.createPanel = (shadow, handlers) => {
-    const { num, fmtPx, rgbToHex, getContrast, getSelector, getReactComponent, getReactDetails, buildCssSnippet, highlightCss } =
+    const { num, fmtPx, rgbToHex, getContrast, getSelector, getReactComponent, getReactDetails, buildCssSnippet, getMatchedCssRules, highlightCss } =
       window.__ZenSpect.utils;
 
     const panel = shadow.getElementById("panel");
@@ -14,7 +14,7 @@
     let viewMode = "inspect";
     let cssBoxHeight = 200;
     let cssBoxObserver = null;
-    const collapsed = new Set();
+    const collapsed = new Set(["matched-css"]);
     const section = (id, title, content) => `
       <div class="sec ${collapsed.has(id) ? "collapsed" : ""}" data-sec="${id}">
         <button class="sec-title sec-toggle" data-toggle="${id}" aria-expanded="${!collapsed.has(id)}">
@@ -26,6 +26,18 @@
     const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
     })[char]);
+
+    const matchedRuleSnippet = (rule) => {
+      const lines = [];
+      let depth = 0;
+      for (const condition of rule.conditions) lines.push(`${"  ".repeat(depth++)}${condition} {`);
+      const indent = "  ".repeat(depth);
+      lines.push(`${indent}${rule.selector} {`);
+      for (const declaration of rule.declarations) lines.push(`${indent}  ${declaration};`);
+      lines.push(`${indent}}`);
+      while (depth > 0) lines.push(`${"  ".repeat(--depth)}}`);
+      return lines.join("\n");
+    };
 
     const getChanges = (el) => {
       let changes = editHistory.get(el);
@@ -233,7 +245,39 @@
 
       const changes = getChanges(el);
       const cssBlock = buildCssSnippet(el, r, cs, Array.from(changes.keys()));
+      const matchedOpen = !collapsed.has("matched-css");
+      const matchedCss = isPinned && matchedOpen ? getMatchedCssRules(el) : null;
+      const matchedRulesMarkup = matchedCss?.rules.length
+        ? matchedCss.rules.map((rule) => {
+          const notes = [
+            rule.inheritedFrom ? `Inherited from ${rule.inheritedFrom}` : "",
+            rule.inactiveState ? "Pseudo state inactive" : "",
+            rule.source
+          ].filter(Boolean);
+          return `<article class="matched-rule">
+            <div class="matched-rule-origin" title="${escapeHtml(notes.join(" · "))}">${escapeHtml(notes.join(" · "))}</div>
+            <pre class="matched-code"><code>${highlightCss(matchedRuleSnippet(rule), el)}</code></pre>
+          </article>`;
+        }).join("")
+        : matchedCss
+          ? `<div class="source-empty">${matchedCss.inaccessibleStylesheets ? "Some stylesheet rules are hidden because the page blocks access to them." : "No matching rules were found in accessible stylesheets."}</div>`
+          : `<div class="source-empty">${isPinned ? "Expand this section to read matching stylesheet rules." : "Pin the element to inspect matching stylesheet rules."}</div>`;
       const canParent = el.parentElement && el.parentElement !== document.documentElement;
+      const isFlexLayout = cs.display === "flex" || cs.display === "inline-flex";
+      const isGridLayout = cs.display === "grid" || cs.display === "inline-grid";
+      const layoutProperties = isFlexLayout
+        ? ["gap", "row-gap", "column-gap", "flex-direction", "flex-wrap", "justify-content", "align-items"]
+        : isGridLayout
+          ? ["gap", "row-gap", "column-gap", "grid-template-columns", "grid-template-rows", "grid-auto-flow", "justify-items", "align-items", "justify-content", "align-content"]
+          : [];
+      const layoutMode = isFlexLayout ? "Flex" : isGridLayout ? "Grid" : "No flex or grid layout";
+      const layoutMarkup = layoutProperties.length
+        ? `<div class="layout-fields">${layoutProperties.map((property) => `<label class="layout-field"><span>${escapeHtml(property)}</span><input data-layout-property="${property}" value="${escapeHtml(cs.getPropertyValue(property))}" spellcheck="false" aria-label="${escapeHtml(property)}"></label>`).join("")}</div>`
+        : `<div class="source-empty">Set display to flex or grid to inspect and edit its layout properties.</div>`;
+      const displayOptions = ["block", "inline", "flex", "inline-flex", "grid", "inline-grid"];
+      if (!displayOptions.includes(cs.display)) displayOptions.push(cs.display);
+      const displayMarkup = displayOptions.map((value) => `<option value="${value}" ${value === cs.display ? "selected" : ""}>${value}</option>`).join("");
+      const boxValue = (property, value) => `<span class="bm-value" data-css-edit="${property}" title="Click to edit">${value}px</span>`;
 
       bodyEl.innerHTML = `
         <div>
@@ -278,33 +322,35 @@
           </div>`)}
 
         ${section("box", "Box Model", `
-          <div class="bm-margin">
+          <div class="bm-diagram">
+          <div class="bm-margin" data-box-zone="margin">
             <span class="bm-label">margin</span>
-            <div>${mt}</div>
+            <div>${boxValue("margin-top", mt)}</div>
             <div class="bm-mid">
-              <span>${ml}</span>
-              <div class="bm-border" style="flex:1">
+              ${boxValue("margin-left", ml)}
+              <div class="bm-border" data-box-zone="border" style="flex:1">
                 <span class="bm-label">border</span>
-                <div>${bt}</div>
+                <div>${boxValue("border-top-width", bt)}</div>
                 <div class="bm-mid">
-                  <span>${bl}</span>
-                  <div class="bm-padding" style="flex:1">
+                  ${boxValue("border-left-width", bl)}
+                  <div class="bm-padding" data-box-zone="padding" style="flex:1">
                     <span class="bm-label">padding</span>
-                    <div>${pt}</div>
+                    <div>${boxValue("padding-top", pt)}</div>
                     <div class="bm-mid">
-                      <span>${pl}</span>
-                      <div class="bm-content" style="flex:1">${cw} × ${ch}</div>
-                      <span>${pr}</span>
+                      ${boxValue("padding-left", pl)}
+                      <div class="bm-content" data-box-zone="content" style="flex:1">${boxValue("width", cw)} × ${boxValue("height", ch)}</div>
+                      ${boxValue("padding-right", pr)}
                     </div>
-                    <div>${pb}</div>
+                    <div>${boxValue("padding-bottom", pb)}</div>
                   </div>
-                  <span>${br}</span>
+                  ${boxValue("border-right-width", br)}
                 </div>
-                <div>${bb}</div>
+                <div>${boxValue("border-bottom-width", bb)}</div>
               </div>
-              <span>${mr}</span>
+              ${boxValue("margin-right", mr)}
             </div>
-            <div>${mb}</div>
+            <div>${boxValue("margin-bottom", mb)}</div>
+          </div>
           </div>
           <div class="kv-grid" style="margin-top:8px;">
             <div class="kv-k">Margin</div><div class="kv-v">${mt} ${mr} ${mb} ${ml}</div>
@@ -313,13 +359,20 @@
             ${cs.boxShadow !== "none" ? `<div class="kv-k">Shadow</div><div class="kv-v" style="font-size:10.5px;word-break:break-all;">${cs.boxShadow}</div>` : ""}
           </div>`)}
 
+        ${section("layout", "Layout", `
+          <div class="layout-toolbar"><span class="layout-kind">${layoutMode}</span><label>display<select id="layout-display">${displayMarkup}</select></label></div>
+          ${layoutMarkup}`)}
+
         ${section("css", "CSS", `
-          <div class="css-panel-toolbar"><span>Computed and authored declarations</span><button id="act-copy-css-panel" title="Copy complete CSS rule">Copy CSS</button></div>
+          <div class="css-panel-toolbar"><span>Quick snapshot · selected values</span><button id="act-copy-css-panel" title="Copy complete CSS snapshot">Copy CSS</button></div>
           <pre class="code-box" style="height:${cssBoxHeight}px" title="Drag the lower-right corner to resize"><code>${highlightCss(cssBlock, el)}</code></pre>
           <div class="css-edit-actions">
             <button id="act-copy-changes" ${changes.size ? "" : "disabled"}>Copy Changes</button>
             <button id="act-reset-css" ${changes.size ? "" : "disabled"}>Reset</button>
           </div>`)}
+        ${section("matched-css", "Matched CSS Rules", `
+          <div class="matched-rules-note">Authored rules that match this element and its inherited styles. Some cross-origin stylesheets may be inaccessible.</div>
+          ${matchedRulesMarkup}`)}
         ${section("new-rule", "Add CSS rule", `
           <div class="new-rule-form">
             <label class="new-rule-field">Property<input id="new-css-property" type="text" placeholder="e.g. border-color" autocomplete="off" spellcheck="false"></label>
@@ -339,6 +392,7 @@
         if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
         btn.closest(".sec").classList.toggle("collapsed", collapsed.has(id));
         btn.setAttribute("aria-expanded", String(!collapsed.has(id)));
+        if (id === "matched-css" && !collapsed.has(id)) renderInspect(el, isPinned);
       }));
       bodyEl.querySelectorAll("[data-copy]").forEach((node) => node.addEventListener("click", () => copyText(node.dataset.copy, `${node.dataset.copy} copied!`)));
 
@@ -390,6 +444,47 @@
         copyChangesBtn.disabled = changes.size === 0;
         resetCssBtn.disabled = changes.size === 0;
       };
+      const applyLayoutChange = (property, value, control) => {
+        if (!value || !CSS.supports(property, value)) {
+          control.classList.add("invalid");
+          return;
+        }
+        control.classList.remove("invalid");
+        let edit = changes.get(property);
+        if (!edit) {
+          edit = {
+            originalDeclarations: [{
+              name: property,
+              value: el.style.getPropertyValue(property),
+              priority: el.style.getPropertyPriority(property)
+            }],
+            value
+          };
+          changes.set(property, edit);
+        } else {
+          edit.value = value;
+        }
+        el.style.setProperty(property, value, "important");
+        edit.value = el.style.getPropertyValue(property) || value;
+        handlers.onStyleChange?.(el);
+        renderInspect(el, isPinned);
+      };
+      shadow.getElementById("layout-display")?.addEventListener("change", (event) => {
+        applyLayoutChange("display", event.currentTarget.value, event.currentTarget);
+      });
+      bodyEl.querySelectorAll("[data-layout-property]").forEach((input) => input.addEventListener("change", () => {
+        applyLayoutChange(input.dataset.layoutProperty, input.value.trim(), input);
+      }));
+
+      const boxDiagram = bodyEl.querySelector(".bm-diagram");
+      boxDiagram?.addEventListener("pointerover", (event) => {
+        const zone = event.target.closest("[data-box-zone]")?.dataset.boxZone;
+        if (zone) handlers.onBoxModelHover?.(el, zone);
+      });
+      boxDiagram?.addEventListener("pointerout", (event) => {
+        const next = event.relatedTarget?.closest?.("[data-box-zone]");
+        handlers.onBoxModelHover?.(el, next?.dataset.boxZone || null);
+      });
       const applyEdit = (input) => {
         const property = input.dataset.editProperty;
         const value = input.value.trim();
@@ -445,11 +540,7 @@
             }
           });
           input.addEventListener("blur", () => {
-            const rendered = document.createElement("div");
-            const text = changes.get(input.dataset.editProperty)?.value || getComputedStyle(el).getPropertyValue(input.dataset.editProperty);
-            rendered.innerHTML = highlightCss(`${input.dataset.editProperty}: ${text};`, el);
-            const replacement = rendered.querySelector(".css-value");
-            if (replacement) input.replaceWith(replacement);
+            renderInspect(el, isPinned);
           });
           input.focus();
           input.select();
