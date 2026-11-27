@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "ZenSpect",
+  "version": "1.0.0",
+  "description": "Clean, open-source CSS, box-model & React component inspector for Zen Browser.",
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "permissions": [
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_title": "Toggle ZenSpect (Alt+Shift+S)",
+    "default_icon": "icons/icon.svg"
+  },
+  "commands": {
+    "_execute_action": {
+      "suggested_key": {
+        "default": "Alt+Shift+S"
+      },
+      "description": "Toggle ZenSpect Inspector"
+    }
+  },
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "zenspect@local",
+      "strict_min_version": "109.0"
+    }
+  }
+}

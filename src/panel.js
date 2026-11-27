@@ -1,0 +1,341 @@
+(() => {
+  window.__ZenSpect = window.__ZenSpect || {};
+
+  window.__ZenSpect.createPanel = (shadow, handlers) => {
+    const { num, fmtPx, rgbToHex, getContrast, getSelector, getReactComponent, getReactDetails, buildCssSnippet, highlightCss } =
+      window.__ZenSpect.utils;
+
+    const panel = shadow.getElementById("panel");
+    const topbar = shadow.getElementById("topbar");
+    const bodyEl = shadow.getElementById("body");
+    const statusTxt = shadow.getElementById("status-txt");
+    const toastEl = shadow.getElementById("toast");
+    const editHistory = new WeakMap();
+    let viewMode = "inspect";
+
+    const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+
+    const getChanges = (el) => {
+      let changes = editHistory.get(el);
+      if (!changes) {
+        changes = new Map();
+        editHistory.set(el, changes);
+      }
+      return changes;
+    };
+
+    const sourceMarkup = (details, alwaysShow = false) => {
+      if (!alwaysShow && !details.sources.length && !details.testId && !Object.keys(details.props).length) return "";
+      const files = details.sources.length
+        ? `<ol class="source-list">${details.sources.map((source) => {
+          const openable = source.file.startsWith("/") || /^[a-z]:\//i.test(source.file);
+          const vscodeHref = openable
+            ? `vscode://file/${encodeURI(source.file.replace(/^\/+/, ""))}:${source.line}`
+            : "";
+          return `<li><code>${escapeHtml(source.path)}:${source.line}</code><button class="source-copy" data-copy-source="${escapeHtml(source.path)}:${source.line}" title="Copy relative path">Copy</button>${openable ? `<a class="source-open" href="${escapeHtml(vscodeHref)}" title="Open in VS Code">VS Code</a>` : ""}</li>`;
+        }).join("")}</ol>`
+        : `<div class="source-empty">${escapeHtml(({
+          "no-fiber": "No React Fiber was found on this element. Select an element rendered by a React app (or the page is not using React).",
+          "container-only": "React root found, but this element has no Fiber (it was not rendered by React, e.g. portal/third-party DOM).",
+          "no-debug-data": "React Fiber found, but it carries no source info. This is a production build, or a dev build without JSX source/stack support. Run the dev server (e.g. `vite`, `next dev`, `react-scripts start`) to see files.",
+          "stack-unparsed": "React debug stacks were found but no project file could be parsed from them (all frames were library code or an unknown URL format).",
+          "library-only": "React debug info was found, but every source was inside node_modules."
+        })[details.status] || "No React source file was detected.")}</div>`;
+      const props = Object.entries(details.props).map(([name, value]) => `<span class="prop-chip"><b>${escapeHtml(name)}</b> ${escapeHtml(value)}</span>`).join("");
+      const testId = details.testId ? `<span class="prop-chip"><b>data-testid</b> ${escapeHtml(details.testId)}</span>` : "";
+      return `<div class="react-source"><div class="source-title">React source <span>up to 3 project owners</span></div>${files}${props || testId ? `<div class="props-peek">${props}${testId}</div>` : ""}</div>`;
+    };
+
+    const attachSourceCopyHandlers = () => {
+      bodyEl.querySelectorAll("[data-copy-source]").forEach((button) => {
+        button.addEventListener("click", () => copyText(button.dataset.copySource, "Source path copied!"));
+      });
+    };
+
+    const renderFileTree = (el, isPinned) => {
+      const details = getReactDetails(el);
+      bodyEl.innerHTML = `
+        <div class="file-tree-view">
+          <div class="file-tree-toolbar">
+            <button id="act-back-inspect" class="btn-secondary">← Inspect</button>
+            <span>${details.componentName ? escapeHtml(details.componentName) : "File tree"}</span>
+          </div>
+          ${sourceMarkup(details, true)}
+          ${isPinned ? `<div class="sub-dim">Pinned element</div>` : ""}
+        </div>
+      `;
+      shadow.getElementById("act-back-inspect")?.addEventListener("click", () => {
+        viewMode = "inspect";
+        renderInspect(el, isPinned);
+      });
+      attachSourceCopyHandlers();
+    };
+
+    const showToast = (msg) => {
+      toastEl.textContent = msg;
+      toastEl.style.display = "block";
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => {
+        toastEl.style.display = "none";
+      }, 1600);
+    };
+
+    const copyText = (text, label = "Copied!") => {
+      navigator.clipboard?.writeText(text);
+      showToast(label);
+    };
+
+    // Drag-to-move header
+    let dragging = false, offsetX = 0, offsetY = 0;
+    topbar.addEventListener("mousedown", (e) => {
+      if (e.target.closest("button")) return;
+      dragging = true;
+      const rect = panel.getBoundingClientRect();
+      offsetX = e.clientX - rect.left;
+      offsetY = e.clientY - rect.top;
+      panel.style.right = "auto";
+      panel.style.left = `${rect.left}px`;
+      panel.style.top = `${rect.top}px`;
+    });
+
+    const onDragMove = (e) => {
+      if (!dragging) return;
+      const x = Math.max(8, Math.min(window.innerWidth - panel.offsetWidth - 8, e.clientX - offsetX));
+      const y = Math.max(8, Math.min(window.innerHeight - 60, e.clientY - offsetY));
+      panel.style.left = `${x}px`;
+      panel.style.top = `${y}px`;
+    };
+    const onDragUp = () => { dragging = false; };
+    window.addEventListener("mousemove", onDragMove, true);
+    window.addEventListener("mouseup", onDragUp, true);
+
+    const renderInspect = (el, isPinned) => {
+      if (!el) {
+        bodyEl.innerHTML = `<div class="empty-state">Hover over any element to inspect its styles.<br/>Click an element to pin it.</div>`;
+        return;
+      }
+      if (viewMode === "files") {
+        renderFileTree(el, isPinned);
+        return;
+      }
+
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      const selector = getSelector(el);
+      const reactDetails = getReactDetails(el);
+      const reactName = reactDetails.componentName || getReactComponent(el);
+      const fontPrimary = cs.fontFamily.split(",")[0].replace(/['"]/g, "");
+      const fontFallback = cs.fontFamily.split(",").slice(1).join(",").trim();
+      const colorHex = rgbToHex(cs.color);
+      const bgHex = rgbToHex(cs.backgroundColor);
+      const contrast = getContrast(cs.color, el);
+
+      const mt = fmtPx(num(cs.marginTop)), mr = fmtPx(num(cs.marginRight)), mb = fmtPx(num(cs.marginBottom)), ml = fmtPx(num(cs.marginLeft));
+      const bt = fmtPx(num(cs.borderTopWidth)), br = fmtPx(num(cs.borderRightWidth)), bb = fmtPx(num(cs.borderBottomWidth)), bl = fmtPx(num(cs.borderLeftWidth));
+      const pt = fmtPx(num(cs.paddingTop)), pr = fmtPx(num(cs.paddingRight)), pb = fmtPx(num(cs.paddingBottom)), pl = fmtPx(num(cs.paddingLeft));
+
+      const cw = fmtPx(Math.max(0, r.width - num(cs.borderLeftWidth) - num(cs.borderRightWidth) - num(cs.paddingLeft) - num(cs.paddingRight)));
+      const ch = fmtPx(Math.max(0, r.height - num(cs.borderTopWidth) - num(cs.borderBottomWidth) - num(cs.paddingTop) - num(cs.paddingBottom)));
+
+      const cssBlock = buildCssSnippet(el, r, cs);
+      const canParent = el.parentElement && el.parentElement !== document.documentElement;
+      const changes = getChanges(el);
+
+      bodyEl.innerHTML = `
+        <div>
+          <div class="selector-title">${selector}</div>
+          <div class="sub-dim">
+            <span>${fmtPx(r.width)} × ${fmtPx(r.height)} px</span>
+            ${isPinned ? `<span class="pin-chip">Pinned</span>` : ""}
+          </div>
+          ${reactName ? `<div class="react-pill">⚛ ${escapeHtml(reactName)}</div>` : ""}
+          <div class="action-row">
+            <button id="act-copy-css" class="btn-primary">Copy CSS</button>
+            <button id="act-parent" class="btn-secondary" ${!canParent ? "disabled" : ""}>↑ Parent</button>
+            <button id="act-file-tree" class="btn-secondary">File Tree</button>
+            ${isPinned ? `<button id="act-unpin" class="btn-secondary">Unpin</button>` : ""}
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">Typography</div>
+          <div class="kv-grid">
+            <div class="kv-k">Font</div>
+            <div class="kv-v"><strong>${fontPrimary}</strong> <span style="color:var(--text-muted);font-size:10.5px;">${fontFallback}</span></div>
+            <div class="kv-k">Size / Line</div>
+            <div class="kv-v">${cs.fontSize} / ${cs.lineHeight}</div>
+            <div class="kv-k">Weight</div>
+            <div class="kv-v">${cs.fontWeight}</div>
+            <div class="kv-k">Color</div>
+            <div class="kv-v"><span class="swatch" style="background:${cs.color}"></span><code>${colorHex}</code></div>
+            <div class="kv-k">Contrast</div>
+            <div class="kv-v">${contrast.ratio}:1 <span class="badge-aa ${contrast.level === "Low" ? "badge-fail" : ""}">${contrast.level}</span></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">Colors</div>
+          <div class="kv-grid">
+            <div class="kv-k">Background</div>
+            <div class="kv-v"><span class="swatch" style="background:${cs.backgroundColor}"></span><code>${bgHex}</code></div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">Box Model</div>
+          <div class="bm-margin">
+            <span class="bm-label">margin</span>
+            <div>${mt}</div>
+            <div class="bm-mid">
+              <span>${ml}</span>
+              <div class="bm-border" style="flex:1">
+                <span class="bm-label">border</span>
+                <div>${bt}</div>
+                <div class="bm-mid">
+                  <span>${bl}</span>
+                  <div class="bm-padding" style="flex:1">
+                    <span class="bm-label">padding</span>
+                    <div>${pt}</div>
+                    <div class="bm-mid">
+                      <span>${pl}</span>
+                      <div class="bm-content" style="flex:1">${cw} × ${ch}</div>
+                      <span>${pr}</span>
+                    </div>
+                    <div>${pb}</div>
+                  </div>
+                  <span>${br}</span>
+                </div>
+                <div>${bb}</div>
+              </div>
+              <span>${mr}</span>
+            </div>
+            <div>${mb}</div>
+          </div>
+          <div class="kv-grid" style="margin-top:8px;">
+            <div class="kv-k">Margin</div><div class="kv-v">${mt} ${mr} ${mb} ${ml}</div>
+            <div class="kv-k">Padding</div><div class="kv-v">${pt} ${pr} ${pb} ${pl}</div>
+            <div class="kv-k">Radius</div><div class="kv-v">${cs.borderRadius}</div>
+            ${cs.boxShadow !== "none" ? `<div class="kv-k">Shadow</div><div class="kv-v" style="font-size:10.5px;word-break:break-all;">${cs.boxShadow}</div>` : ""}
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-title">CSS</div>
+          <pre class="code-box"><code>${highlightCss(cssBlock, el)}</code></pre>
+          <div class="css-edit-actions">
+            <button id="act-copy-changes" ${changes.size ? "" : "disabled"}>Copy Changes</button>
+            <button id="act-reset-css" ${changes.size ? "" : "disabled"}>Reset</button>
+          </div>
+        </div>
+      `;
+
+      shadow.getElementById("act-copy-css")?.addEventListener("click", () => copyText(cssBlock, "CSS copied!"));
+      shadow.getElementById("act-parent")?.addEventListener("click", () => handlers.onSelectParent());
+      shadow.getElementById("act-file-tree")?.addEventListener("click", () => {
+        viewMode = "files";
+        renderFileTree(el, isPinned);
+      });
+      shadow.getElementById("act-unpin")?.addEventListener("click", () => handlers.onUnpin());
+
+      const copyChangesBtn = shadow.getElementById("act-copy-changes");
+      const resetCssBtn = shadow.getElementById("act-reset-css");
+      const refreshEditActions = () => {
+        copyChangesBtn.disabled = changes.size === 0;
+        resetCssBtn.disabled = changes.size === 0;
+      };
+      const applyEdit = (input) => {
+        const property = input.dataset.editProperty;
+        const value = input.value.trim();
+        if (!value || !CSS.supports(property, value)) {
+          input.classList.add("invalid");
+          return;
+        }
+        input.classList.remove("invalid");
+        let edit = changes.get(property);
+        if (!edit) {
+          const inlineProperties = property === "padding" || property === "margin"
+            ? ["top", "right", "bottom", "left"].map((side) => `${property}-${side}`)
+            : [property];
+          edit = {
+            originalDeclarations: inlineProperties.map((name) => ({
+              name,
+              value: el.style.getPropertyValue(name),
+              priority: el.style.getPropertyPriority(name)
+            })),
+            value
+          };
+          changes.set(property, edit);
+        } else {
+          edit.value = value;
+        }
+        el.style.setProperty(property, value, "important");
+        edit.value = el.style.getPropertyValue(property) || value;
+        refreshEditActions();
+        handlers.onStyleChange?.(el);
+      };
+
+      bodyEl.querySelectorAll("[data-css-edit]").forEach((valueEl) => {
+        valueEl.addEventListener("click", () => {
+          if (valueEl.querySelector("input")) return;
+          const input = document.createElement("input");
+          input.type = "text";
+          input.className = "css-editor";
+          input.value = valueEl.textContent.trim();
+          input.dataset.editProperty = valueEl.dataset.cssEdit;
+          valueEl.replaceWith(input);
+          input.addEventListener("input", () => applyEdit(input));
+          input.addEventListener("keydown", (event) => {
+            if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+              const match = input.value.match(/^(\s*)(-?(?:\d+\.?\d*|\.\d+))([a-z%]*)(.*)$/i);
+              if (!match) return;
+              event.preventDefault();
+              const direction = event.key === "ArrowUp" ? 1 : -1;
+              const amount = Number(match[2]) + direction * (event.shiftKey ? 10 : 1);
+              input.value = `${match[1]}${amount}${match[3]}${match[4]}`;
+              input.dispatchEvent(new Event("input", { bubbles: true }));
+            } else if (event.key === "Enter") {
+              input.blur();
+            }
+          });
+          input.addEventListener("blur", () => {
+            const rendered = document.createElement("div");
+            const text = changes.get(input.dataset.editProperty)?.value || getComputedStyle(el).getPropertyValue(input.dataset.editProperty);
+            rendered.innerHTML = highlightCss(`${input.dataset.editProperty}: ${text};`, el);
+            const replacement = rendered.querySelector(".css-value");
+            if (replacement) input.replaceWith(replacement);
+          });
+          input.focus();
+          input.select();
+        });
+      });
+
+      [copyChangesBtn, resetCssBtn].forEach((button) => button.addEventListener("mousedown", (event) => event.preventDefault()));
+      copyChangesBtn.addEventListener("click", () => {
+        const diff = Array.from(changes, ([property, edit]) => `  ${property}: ${edit.value} !important;`).join("\n");
+        if (diff) copyText(`${selector} {\n${diff}\n}`, "CSS changes copied!");
+      });
+      resetCssBtn.addEventListener("click", () => {
+        for (const [property, edit] of changes) {
+          for (const declaration of edit.originalDeclarations) {
+            if (declaration.value) el.style.setProperty(declaration.name, declaration.value, declaration.priority);
+            else el.style.removeProperty(declaration.name);
+          }
+        }
+        changes.clear();
+        handlers.onStyleChange?.(el);
+        renderInspect(el, isPinned);
+      });
+    };
+
+    const setStatus = (msg) => { statusTxt.textContent = msg; };
+
+    const cleanup = () => {
+      window.removeEventListener("mousemove", onDragMove, true);
+      window.removeEventListener("mouseup", onDragUp, true);
+    };
+
+    return { panel, renderInspect, setStatus, showToast, cleanup };
+  };
+})();
