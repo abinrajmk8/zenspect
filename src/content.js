@@ -55,6 +55,11 @@
         <span id="status-txt">Hover to inspect, click to pin.</span>
         <span>Open-source</span>
       </div>
+      <div class="rz rz-w" data-dir="w"></div>
+      <div class="rz rz-e" data-dir="e"></div>
+      <div class="rz rz-s" data-dir="s"></div>
+      <div class="rz rz-sw" data-dir="sw"></div>
+      <div class="rz rz-se" data-dir="se" title="Drag to resize · double-click to reset"></div>
     </div>
     <div id="toast" class="toast"></div>
   `;

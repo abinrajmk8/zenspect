@@ -111,6 +111,68 @@
     window.addEventListener("mousemove", onDragMove, true);
     window.addEventListener("mouseup", onDragUp, true);
 
+    // Resizable panel: edges (w / e / s) and corners (sw / se). Size persists via storage.local.
+    const MIN_W = 300, MAX_W = 720, MIN_H = 260;
+    const store = (typeof browser !== "undefined" && browser.storage && browser.storage.local) || null;
+    const saveSize = () => {
+      if (!store) return;
+      store.set({ zenspectSize: { w: panel.offsetWidth, h: panel.style.height ? panel.offsetHeight : null } }).catch(() => {});
+    };
+    const applySize = (size) => {
+      if (!size) return;
+      panel.style.width = `${Math.min(MAX_W, Math.max(MIN_W, size.w))}px`;
+      if (size.h) panel.style.height = `${Math.min(window.innerHeight - 32, Math.max(MIN_H, size.h))}px`;
+    };
+    store?.get("zenspectSize").then((res) => applySize(res.zenspectSize)).catch(() => {});
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    shadow.querySelectorAll(".rz").forEach((handle) => {
+      handle.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        handle.setPointerCapture(e.pointerId);
+        const dir = handle.dataset.dir;
+        const start = panel.getBoundingClientRect();
+        const sx = e.clientX, sy = e.clientY;
+        // Switch to explicit left/top so any edge can move independently of docking.
+        Object.assign(panel.style, {
+          right: "auto", left: `${start.left}px`, top: `${start.top}px`,
+          width: `${start.width}px`, height: `${start.height}px`, maxHeight: "none"
+        });
+        panel.classList.add("resizing");
+
+        const onMove = (ev) => {
+          const dx = ev.clientX - sx, dy = ev.clientY - sy;
+          let { left, width, height } = { left: start.left, width: start.width, height: start.height };
+          if (dir.includes("e")) width = clamp(start.width + dx, MIN_W, Math.min(MAX_W, window.innerWidth - start.left - 8));
+          if (dir.includes("w")) {
+            width = clamp(start.width - dx, MIN_W, Math.min(MAX_W, start.right - 8));
+            left = start.right - width;
+          }
+          if (dir.includes("s")) height = clamp(start.height + dy, MIN_H, window.innerHeight - start.top - 8);
+          Object.assign(panel.style, { left: `${left}px`, width: `${width}px`, height: `${height}px` });
+        };
+        const onUp = (ev) => {
+          handle.releasePointerCapture?.(ev.pointerId);
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onUp);
+          handle.removeEventListener("pointercancel", onUp);
+          panel.classList.remove("resizing");
+          saveSize();
+        };
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+        handle.addEventListener("pointercancel", onUp);
+      });
+      handle.addEventListener("dblclick", () => {
+        panel.style.width = "";
+        panel.style.height = "";
+        panel.style.maxHeight = "";
+        store?.remove("zenspectSize").catch(() => {});
+        showToast("Panel size reset");
+      });
+    });
+
     const renderInspect = (el, isPinned) => {
       if (!el) {
         bodyEl.innerHTML = `<div class="empty-state">Hover over any element to inspect its styles.<br/>Click an element to pin it.</div>`;

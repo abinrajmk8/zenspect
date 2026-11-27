@@ -161,6 +161,28 @@
     }
     #panel.left { right: auto; left: 16px; }
 
+    /* Resize handles */
+    .rz { position: absolute; z-index: 5; touch-action: none; }
+    .rz-w, .rz-e { top: 16px; bottom: 16px; width: 8px; cursor: ew-resize; }
+    .rz-w { left: 0; } .rz-e { right: 0; }
+    .rz-s { left: 16px; right: 16px; bottom: 0; height: 8px; cursor: ns-resize; }
+    .rz-sw, .rz-se { bottom: 0; width: 18px; height: 18px; }
+    .rz-sw { left: 0; cursor: nesw-resize; }
+    .rz-se { right: 0; cursor: nwse-resize; }
+    .rz-se::after {
+      content: ""; position: absolute; right: 4px; bottom: 4px; width: 8px; height: 8px;
+      border-right: 2px solid var(--text-muted); border-bottom: 2px solid var(--text-muted);
+      border-bottom-right-radius: 3px; opacity: 0.55;
+    }
+    .rz:hover::before, #panel.resizing .rz::before { opacity: 1; }
+    .rz-w::before, .rz-e::before, .rz-s::before {
+      content: ""; position: absolute; background: var(--accent); opacity: 0; transition: opacity 120ms; border-radius: 2px;
+    }
+    .rz-w::before { left: 0; top: 0; bottom: 0; width: 2px; }
+    .rz-e::before { right: 0; top: 0; bottom: 0; width: 2px; }
+    .rz-s::before { left: 0; right: 0; bottom: 0; height: 2px; }
+    #panel.resizing { user-select: none; box-shadow: var(--shadow), var(--ring); }
+
     /* Header (Draggable) */
     .topbar {
       display: flex;
