@@ -12,6 +12,14 @@
     const toastEl = shadow.getElementById("toast");
     const editHistory = new WeakMap();
     let viewMode = "inspect";
+    const collapsed = new Set();
+    const section = (id, title, content) => `
+      <div class="sec ${collapsed.has(id) ? "collapsed" : ""}" data-sec="${id}">
+        <button class="sec-title sec-toggle" data-toggle="${id}" aria-expanded="${!collapsed.has(id)}">
+          <span>${title}</span><span class="chev">▾</span>
+        </button>
+        <div class="sec-body">${content}</div>
+      </div>`;
 
     const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -221,32 +229,33 @@
           </div>
         </div>
 
-        <div>
-          <div class="sec-title">Typography</div>
-          <div class="kv-grid">
-            <div class="kv-k">Font</div>
-            <div class="kv-v"><strong>${fontPrimary}</strong> <span style="color:var(--text-muted);font-size:10.5px;">${fontFallback}</span></div>
-            <div class="kv-k">Size / Line</div>
-            <div class="kv-v">${cs.fontSize} / ${cs.lineHeight}</div>
-            <div class="kv-k">Weight</div>
-            <div class="kv-v">${cs.fontWeight}</div>
-            <div class="kv-k">Color</div>
-            <div class="kv-v"><span class="swatch" style="background:${cs.color}"></span><code>${colorHex}</code></div>
-            <div class="kv-k">Contrast</div>
-            <div class="kv-v">${contrast.ratio}:1 <span class="badge-aa ${contrast.level === "Low" ? "badge-fail" : ""}">${contrast.level}</span></div>
+        ${section("typography", "Typography", `
+          <div class="specimen-row">
+            <div class="specimen" style="font-family:${escapeHtml(cs.fontFamily)};font-weight:${escapeHtml(cs.fontWeight)};color:${escapeHtml(cs.color)}">Aa</div>
+            <div class="specimen-meta">
+              <strong>${escapeHtml(fontPrimary)}</strong>
+              <span>${cs.fontSize} / ${cs.lineHeight} · ${cs.fontWeight}</span>
+            </div>
           </div>
-        </div>
+          <div class="kv-grid">
+            <div class="kv-k">Fallbacks</div>
+            <div class="kv-v"><span class="muted-sm">${escapeHtml(fontFallback) || "—"}</span></div>
+            <div class="kv-k">Color</div>
+            <div class="kv-v copyable" data-copy="${colorHex}" title="Click to copy"><span class="swatch" style="background:${cs.color}"></span><code>${colorHex}</code></div>
+            <div class="kv-k">Contrast</div>
+            <div class="kv-v contrast-cell">
+              <span>${contrast.ratio}:1 <span class="badge-aa ${contrast.level === "Low" ? "badge-fail" : ""}">${contrast.level}</span></span>
+              <div class="meter" title="AA = 4.5, AAA = 7"><i class="${contrast.level === "Low" ? "bad" : ""}" style="width:${Math.min(100, (Number(contrast.ratio) / 10) * 100)}%"></i><b style="left:45%"></b><b style="left:70%"></b></div>
+            </div>
+          </div>`)}
 
-        <div>
-          <div class="sec-title">Colors</div>
+        ${section("colors", "Colors", `
           <div class="kv-grid">
             <div class="kv-k">Background</div>
-            <div class="kv-v"><span class="swatch" style="background:${cs.backgroundColor}"></span><code>${bgHex}</code></div>
-          </div>
-        </div>
+            <div class="kv-v copyable" data-copy="${bgHex}" title="Click to copy"><span class="swatch" style="background:${cs.backgroundColor}"></span><code>${bgHex}</code></div>
+          </div>`)}
 
-        <div>
-          <div class="sec-title">Box Model</div>
+        ${section("box", "Box Model", `
           <div class="bm-margin">
             <span class="bm-label">margin</span>
             <div>${mt}</div>
@@ -280,18 +289,23 @@
             <div class="kv-k">Padding</div><div class="kv-v">${pt} ${pr} ${pb} ${pl}</div>
             <div class="kv-k">Radius</div><div class="kv-v">${cs.borderRadius}</div>
             ${cs.boxShadow !== "none" ? `<div class="kv-k">Shadow</div><div class="kv-v" style="font-size:10.5px;word-break:break-all;">${cs.boxShadow}</div>` : ""}
-          </div>
-        </div>
+          </div>`)}
 
-        <div>
-          <div class="sec-title">CSS</div>
+        ${section("css", "CSS", `
           <pre class="code-box"><code>${highlightCss(cssBlock, el)}</code></pre>
           <div class="css-edit-actions">
             <button id="act-copy-changes" ${changes.size ? "" : "disabled"}>Copy Changes</button>
             <button id="act-reset-css" ${changes.size ? "" : "disabled"}>Reset</button>
-          </div>
-        </div>
+          </div>`)}
       `;
+
+      bodyEl.querySelectorAll("[data-toggle]").forEach((btn) => btn.addEventListener("click", () => {
+        const id = btn.dataset.toggle;
+        if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+        btn.closest(".sec").classList.toggle("collapsed", collapsed.has(id));
+        btn.setAttribute("aria-expanded", String(!collapsed.has(id)));
+      }));
+      bodyEl.querySelectorAll("[data-copy]").forEach((node) => node.addEventListener("click", () => copyText(node.dataset.copy, `${node.dataset.copy} copied!`)));
 
       shadow.getElementById("act-copy-css")?.addEventListener("click", () => copyText(cssBlock, "CSS copied!"));
       shadow.getElementById("act-parent")?.addEventListener("click", () => handlers.onSelectParent());

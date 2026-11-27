@@ -302,6 +302,35 @@
     }
     .badge-fail { background: rgba(239, 68, 68, 0.14); color: #ef4444; }
 
+    /* Collapsible sections, specimen, contrast meter, click-to-copy */
+    .sec-toggle {
+      width: 100%; background: transparent; border: 0; cursor: pointer; font-family: inherit;
+      justify-content: space-between; padding: 0; text-align: left;
+    }
+    .sec-toggle > span:first-child { display: flex; align-items: center; gap: 8px; }
+    .sec-toggle > span:first-child::before { content: ""; width: 3px; height: 11px; border-radius: 2px; background: var(--accent); }
+    .sec-toggle.sec-title::before { display: none; }
+    .sec-toggle:hover { color: var(--text); }
+    .chev { transition: transform 160ms; font-size: 11px; }
+    .sec.collapsed .chev { transform: rotate(-90deg); }
+    .sec.collapsed .sec-body { display: none; }
+    .sec.collapsed .sec-title { margin-bottom: 0; }
+    .specimen-row {
+      display: flex; align-items: center; gap: 14px; margin-bottom: 14px; padding: 12px 14px;
+      border: 1px solid var(--border); border-radius: 12px; background: var(--bg-subtle);
+    }
+    .specimen { font-size: 34px; line-height: 1; min-width: 52px; text-align: center; }
+    .specimen-meta { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+    .specimen-meta strong { font-size: 13px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .specimen-meta span, .muted-sm { color: var(--text-muted); font-size: 11px; font-weight: 400; }
+    .contrast-cell { flex-direction: column; align-items: stretch; gap: 6px; }
+    .meter { position: relative; height: 5px; border-radius: 99px; background: var(--border); overflow: hidden; }
+    .meter i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: #16a34a; }
+    .meter i.bad { background: #ef4444; }
+    .meter b { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--bg-solid); opacity: 0.9; }
+    .copyable { cursor: copy; border-radius: 6px; padding: 1px 4px; margin: -1px -4px; transition: background 120ms; }
+    .copyable:hover { background: var(--btn-hover); }
+
     /* Box Model Diagram */
     .bm-margin {
       background: rgba(246, 178, 107, 0.25); border: 1px solid rgba(217, 119, 6, 0.45);
