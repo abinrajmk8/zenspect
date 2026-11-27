@@ -12,6 +12,14 @@
     const toastEl = shadow.getElementById("toast");
     const editHistory = new WeakMap();
     let viewMode = "inspect";
+    const collapsed = new Set();
+    const section = (id, title, content) => `
+      <div class="sec ${collapsed.has(id) ? "collapsed" : ""}" data-sec="${id}">
+        <button class="sec-title sec-toggle" data-toggle="${id}" aria-expanded="${!collapsed.has(id)}">
+          <span>${title}</span><span class="chev">▾</span>
+        </button>
+        <div class="sec-body">${content}</div>
+      </div>`;
 
     const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
       "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -111,6 +119,68 @@
     window.addEventListener("mousemove", onDragMove, true);
     window.addEventListener("mouseup", onDragUp, true);
 
+    // Resizable panel: edges (w / e / s) and corners (sw / se). Size persists via storage.local.
+    const MIN_W = 300, MAX_W = 720, MIN_H = 260;
+    const store = (typeof browser !== "undefined" && browser.storage && browser.storage.local) || null;
+    const saveSize = () => {
+      if (!store) return;
+      store.set({ zenspectSize: { w: panel.offsetWidth, h: panel.style.height ? panel.offsetHeight : null } }).catch(() => {});
+    };
+    const applySize = (size) => {
+      if (!size) return;
+      panel.style.width = `${Math.min(MAX_W, Math.max(MIN_W, size.w))}px`;
+      if (size.h) panel.style.height = `${Math.min(window.innerHeight - 32, Math.max(MIN_H, size.h))}px`;
+    };
+    store?.get("zenspectSize").then((res) => applySize(res.zenspectSize)).catch(() => {});
+
+    const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    shadow.querySelectorAll(".rz").forEach((handle) => {
+      handle.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        handle.setPointerCapture(e.pointerId);
+        const dir = handle.dataset.dir;
+        const start = panel.getBoundingClientRect();
+        const sx = e.clientX, sy = e.clientY;
+        // Switch to explicit left/top so any edge can move independently of docking.
+        Object.assign(panel.style, {
+          right: "auto", left: `${start.left}px`, top: `${start.top}px`,
+          width: `${start.width}px`, height: `${start.height}px`, maxHeight: "none"
+        });
+        panel.classList.add("resizing");
+
+        const onMove = (ev) => {
+          const dx = ev.clientX - sx, dy = ev.clientY - sy;
+          let { left, width, height } = { left: start.left, width: start.width, height: start.height };
+          if (dir.includes("e")) width = clamp(start.width + dx, MIN_W, Math.min(MAX_W, window.innerWidth - start.left - 8));
+          if (dir.includes("w")) {
+            width = clamp(start.width - dx, MIN_W, Math.min(MAX_W, start.right - 8));
+            left = start.right - width;
+          }
+          if (dir.includes("s")) height = clamp(start.height + dy, MIN_H, window.innerHeight - start.top - 8);
+          Object.assign(panel.style, { left: `${left}px`, width: `${width}px`, height: `${height}px` });
+        };
+        const onUp = (ev) => {
+          handle.releasePointerCapture?.(ev.pointerId);
+          handle.removeEventListener("pointermove", onMove);
+          handle.removeEventListener("pointerup", onUp);
+          handle.removeEventListener("pointercancel", onUp);
+          panel.classList.remove("resizing");
+          saveSize();
+        };
+        handle.addEventListener("pointermove", onMove);
+        handle.addEventListener("pointerup", onUp);
+        handle.addEventListener("pointercancel", onUp);
+      });
+      handle.addEventListener("dblclick", () => {
+        panel.style.width = "";
+        panel.style.height = "";
+        panel.style.maxHeight = "";
+        store?.remove("zenspectSize").catch(() => {});
+        showToast("Panel size reset");
+      });
+    });
+
     const renderInspect = (el, isPinned) => {
       if (!el) {
         bodyEl.innerHTML = `<div class="empty-state">Hover over any element to inspect its styles.<br/>Click an element to pin it.</div>`;
@@ -159,32 +229,33 @@
           </div>
         </div>
 
-        <div>
-          <div class="sec-title">Typography</div>
-          <div class="kv-grid">
-            <div class="kv-k">Font</div>
-            <div class="kv-v"><strong>${fontPrimary}</strong> <span style="color:var(--text-muted);font-size:10.5px;">${fontFallback}</span></div>
-            <div class="kv-k">Size / Line</div>
-            <div class="kv-v">${cs.fontSize} / ${cs.lineHeight}</div>
-            <div class="kv-k">Weight</div>
-            <div class="kv-v">${cs.fontWeight}</div>
-            <div class="kv-k">Color</div>
-            <div class="kv-v"><span class="swatch" style="background:${cs.color}"></span><code>${colorHex}</code></div>
-            <div class="kv-k">Contrast</div>
-            <div class="kv-v">${contrast.ratio}:1 <span class="badge-aa ${contrast.level === "Low" ? "badge-fail" : ""}">${contrast.level}</span></div>
+        ${section("typography", "Typography", `
+          <div class="specimen-row">
+            <div class="specimen" style="font-family:${escapeHtml(cs.fontFamily)};font-weight:${escapeHtml(cs.fontWeight)};color:${escapeHtml(cs.color)}">Aa</div>
+            <div class="specimen-meta">
+              <strong>${escapeHtml(fontPrimary)}</strong>
+              <span>${cs.fontSize} / ${cs.lineHeight} · ${cs.fontWeight}</span>
+            </div>
           </div>
-        </div>
+          <div class="kv-grid">
+            <div class="kv-k">Fallbacks</div>
+            <div class="kv-v"><span class="muted-sm">${escapeHtml(fontFallback) || "—"}</span></div>
+            <div class="kv-k">Color</div>
+            <div class="kv-v copyable" data-copy="${colorHex}" title="Click to copy"><span class="swatch" style="background:${cs.color}"></span><code>${colorHex}</code></div>
+            <div class="kv-k">Contrast</div>
+            <div class="kv-v contrast-cell">
+              <span>${contrast.ratio}:1 <span class="badge-aa ${contrast.level === "Low" ? "badge-fail" : ""}">${contrast.level}</span></span>
+              <div class="meter" title="AA = 4.5, AAA = 7"><i class="${contrast.level === "Low" ? "bad" : ""}" style="width:${Math.min(100, (Number(contrast.ratio) / 10) * 100)}%"></i><b style="left:45%"></b><b style="left:70%"></b></div>
+            </div>
+          </div>`)}
 
-        <div>
-          <div class="sec-title">Colors</div>
+        ${section("colors", "Colors", `
           <div class="kv-grid">
             <div class="kv-k">Background</div>
-            <div class="kv-v"><span class="swatch" style="background:${cs.backgroundColor}"></span><code>${bgHex}</code></div>
-          </div>
-        </div>
+            <div class="kv-v copyable" data-copy="${bgHex}" title="Click to copy"><span class="swatch" style="background:${cs.backgroundColor}"></span><code>${bgHex}</code></div>
+          </div>`)}
 
-        <div>
-          <div class="sec-title">Box Model</div>
+        ${section("box", "Box Model", `
           <div class="bm-margin">
             <span class="bm-label">margin</span>
             <div>${mt}</div>
@@ -218,18 +289,23 @@
             <div class="kv-k">Padding</div><div class="kv-v">${pt} ${pr} ${pb} ${pl}</div>
             <div class="kv-k">Radius</div><div class="kv-v">${cs.borderRadius}</div>
             ${cs.boxShadow !== "none" ? `<div class="kv-k">Shadow</div><div class="kv-v" style="font-size:10.5px;word-break:break-all;">${cs.boxShadow}</div>` : ""}
-          </div>
-        </div>
+          </div>`)}
 
-        <div>
-          <div class="sec-title">CSS</div>
+        ${section("css", "CSS", `
           <pre class="code-box"><code>${highlightCss(cssBlock, el)}</code></pre>
           <div class="css-edit-actions">
             <button id="act-copy-changes" ${changes.size ? "" : "disabled"}>Copy Changes</button>
             <button id="act-reset-css" ${changes.size ? "" : "disabled"}>Reset</button>
-          </div>
-        </div>
+          </div>`)}
       `;
+
+      bodyEl.querySelectorAll("[data-toggle]").forEach((btn) => btn.addEventListener("click", () => {
+        const id = btn.dataset.toggle;
+        if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
+        btn.closest(".sec").classList.toggle("collapsed", collapsed.has(id));
+        btn.setAttribute("aria-expanded", String(!collapsed.has(id)));
+      }));
+      bodyEl.querySelectorAll("[data-copy]").forEach((node) => node.addEventListener("click", () => copyText(node.dataset.copy, `${node.dataset.copy} copied!`)));
 
       shadow.getElementById("act-copy-css")?.addEventListener("click", () => copyText(cssBlock, "CSS copied!"));
       shadow.getElementById("act-parent")?.addEventListener("click", () => handlers.onSelectParent());

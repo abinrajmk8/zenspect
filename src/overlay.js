@@ -2,7 +2,7 @@
   window.__ZenSpect = window.__ZenSpect || {};
 
   window.__ZenSpect.createOverlay = (shadow) => {
-    const { num, rgbToHex, getSelector } = window.__ZenSpect.utils;
+    const { num, fmtPx, rgbToHex, getSelector, getContrast, getTooltipRows } = window.__ZenSpect.utils;
 
     const ovMargin = shadow.getElementById("ov-margin");
     const ovBorder = shadow.getElementById("ov-border");
@@ -56,19 +56,40 @@
       });
 
       if (mouseEvent && !isPinned) {
-        const font = cs.fontFamily.split(",")[0].replace(/['"]/g, "");
-        const colorHex = rgbToHex(cs.color);
+        const esc = (v) => String(v).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+        const tag = el.tagName.toLowerCase();
+        const sel = getSelector(el).slice(tag.length);
+        const contrast = getContrast(cs.color, el);
+        const rows = getTooltipRows(el, cs);
+        const rowHtml = rows.map((row) => `
+          <div class="tip-row">
+            <span class="tip-k">${esc(row.key)}</span>
+            <span class="tip-v">${row.swatch ? `<i class="tip-sw" style="background:${esc(row.swatch)}"></i>` : ""}<span class="txt" title="${esc(row.full)}">${esc(row.text)}</span></span>
+          </div>`).join("");
         hoverPill.innerHTML = `
-          <span class="pill-tag">${getSelector(el)}</span>
-          <span class="pill-dim">${Math.round(r.width)}×${Math.round(r.height)}</span>
-          <span class="pill-font">${font} ${cs.fontSize}/${cs.lineHeight} ${cs.fontWeight}</span>
-          <span class="pill-swatch" style="background:${cs.color}"></span>
-          <span>${colorHex}</span>
-        `;
+          <div class="tip-head">
+            <span class="tip-name"><span class="tip-tag">&lt;${esc(tag)}&gt;</span><span class="tip-cls">${esc(sel)}</span></span>
+            <span class="tip-dim">${fmtPx(r.width)}<i>px</i> × ${fmtPx(r.height)}<i>px</i></span>
+          </div>
+          <div class="tip-card">
+            ${rowHtml}
+            <div class="tip-row tip-a11y">
+              <span class="tip-k">contrast</span>
+              <span class="tip-v"><span class="txt ${contrast.level === "Low" ? "tip-bad" : "tip-ok"}">${contrast.ratio} · ${contrast.level}</span></span>
+            </div>
+          </div>`;
         hoverPill.style.display = "flex";
-        const pw = hoverPill.offsetWidth || 260;
-        const px = Math.min(window.innerWidth - pw - 10, Math.max(10, mouseEvent.clientX + 12));
-        const py = mouseEvent.clientY - 36 < 8 ? mouseEvent.clientY + 18 : mouseEvent.clientY - 36;
+        hoverPill.classList.remove("above");
+        const pw = hoverPill.offsetWidth || 320;
+        const ph = hoverPill.offsetHeight || 200;
+        const gap = 10;
+        let py = r.bottom + gap;
+        if (py + ph > window.innerHeight - 8) {
+          py = r.top - ph - gap;
+          hoverPill.classList.add("above");
+        }
+        if (py < 8) { py = Math.max(8, window.innerHeight - ph - 8); hoverPill.classList.remove("above"); }
+        const px = Math.min(window.innerWidth - pw - 8, Math.max(8, r.left));
         hoverPill.style.left = `${px}px`;
         hoverPill.style.top = `${py}px`;
       } else {

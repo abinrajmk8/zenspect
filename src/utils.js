@@ -50,6 +50,37 @@
     };
   };
 
+  // Replace rgb()/rgba() in a computed value with hex (#0000001f style, like DevTools).
+  const colorsToHex = (value) => value.replace(/rgba?\([^)]*\)/g, (m) => rgbToHex(m));
+
+  const truncate = (text, max = 38) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+  // Rows for the hover tooltip: only properties that carry information for this element.
+  const getTooltipRows = (el, cs) => {
+    const rows = [];
+    const add = (key, value, swatch = "") => {
+      const full = colorsToHex(String(value));
+      rows.push({ key, text: truncate(full), full, swatch });
+    };
+    const zeroBox = (v) => v.split(" ").every((p) => parseFloat(p) === 0);
+
+    const bgColor = rgbToHex(cs.backgroundColor);
+    if (bgColor !== "transparent") add("background-color", bgColor, cs.backgroundColor);
+    if (cs.backgroundImage && cs.backgroundImage !== "none") add("background-image", cs.backgroundImage, cs.backgroundImage);
+    if (!zeroBox(cs.borderRadius)) add("border-radius", cs.borderRadius);
+    if (cs.boxShadow && cs.boxShadow !== "none") add("box-shadow", cs.boxShadow);
+    add("color", rgbToHex(cs.color), cs.color);
+    add("display", cs.display);
+    if (/flex/.test(cs.display)) add("flex-direction", cs.flexDirection);
+    if (/grid/.test(cs.display) && cs.gridTemplateColumns !== "none") add("grid-template-columns", cs.gridTemplateColumns);
+    add("font-family", cs.fontFamily.split(",")[0].replace(/['"]/g, "").trim());
+    add("font-size", `${cs.fontSize} / ${cs.fontWeight}`);
+    add("line-height", cs.lineHeight);
+    if (!zeroBox(cs.padding)) add("padding", cs.padding);
+    if (!zeroBox(cs.margin)) add("margin", cs.margin);
+    return rows;
+  };
+
   const getSelector = (el) => {
     const tag = el.tagName.toLowerCase();
     const id = el.id ? `#${el.id}` : "";
@@ -302,6 +333,8 @@
     rgbToHex,
     getContrast,
     getSelector,
+    getTooltipRows,
+    colorsToHex,
     getReactComponent,
     getReactDetails,
     buildCssSnippet,
