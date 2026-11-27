@@ -40,7 +40,7 @@
         const source = sources[index];
         const parts = source.path.split("/");
         const file = parts.pop();
-        const folders = ["src", ...parts].join("/") + "/";
+        const folders = parts.map((folder) => `<span class="tree-folder">${escapeHtml(folder)}</span><span class="tree-separator">/</span>`).join("");
         const openable = source.file.startsWith("/") || /^[a-z]:\//i.test(source.file);
         const vscodeHref = openable
           ? `vscode://file/${encodeURI(source.file.replace(/^\/+/, ""))}:${source.line}`
@@ -49,7 +49,7 @@
         return `<li class="source-tree-node">
           <div class="source-tree-entry">
             <span class="tree-branch">└──</span>
-            <code class="tree-location" title="${escapeHtml(source.path)}:${source.line}"><span class="tree-folders">${escapeHtml(folders)}</span><span class="tree-file">${escapeHtml(file)}:${source.line}</span></code>
+            <code class="tree-location" title="src/${escapeHtml(source.path)}:${source.line}"><span class="tree-root">src</span><span class="tree-separator">/</span>${folders}<span class="tree-file">${escapeHtml(file)}</span><span class="tree-line-number">:${source.line}</span></code>
             ${isSelected ? `<span class="tree-current">selected</span>` : ""}
             <button class="source-copy" data-copy-source="${escapeHtml(source.path)}:${source.line}" title="Copy relative path">Copy</button>
             ${openable ? `<a class="source-open" href="${escapeHtml(vscodeHref)}" title="Open in VS Code">Open</a>` : ""}
@@ -308,6 +308,7 @@
           </div>`)}
 
         ${section("css", "CSS", `
+          <div class="css-panel-toolbar"><span>Computed and authored declarations</span><button id="act-copy-css-panel" title="Copy complete CSS rule">Copy CSS</button></div>
           <pre class="code-box"><code>${highlightCss(cssBlock, el)}</code></pre>
           <div class="css-edit-actions">
             <button id="act-copy-changes" ${changes.size ? "" : "disabled"}>Copy Changes</button>
@@ -324,6 +325,10 @@
       bodyEl.querySelectorAll("[data-copy]").forEach((node) => node.addEventListener("click", () => copyText(node.dataset.copy, `${node.dataset.copy} copied!`)));
 
       shadow.getElementById("act-copy-css")?.addEventListener("click", () => copyText(cssBlock, "CSS copied!"));
+      shadow.getElementById("act-copy-css-panel")?.addEventListener("click", () => copyText(cssBlock, "CSS copied!"));
+      bodyEl.querySelectorAll("[data-copy-css-line]").forEach((button) => button.addEventListener("click", () => {
+        copyText(button.dataset.copyCssLine, "CSS line copied!");
+      }));
       shadow.getElementById("act-parent")?.addEventListener("click", () => handlers.onSelectParent());
       shadow.getElementById("act-file-tree")?.addEventListener("click", () => {
         viewMode = "files";

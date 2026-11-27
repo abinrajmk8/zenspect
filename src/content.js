@@ -54,7 +54,7 @@
       <div id="body"></div>
       <div class="footer">
         <span id="status-txt">Hover to inspect, click to pin.</span>
-        <span>Open-source</span>
+        <a class="repo-link" href="https://github.com/abinrajmk8/zenspect" target="_blank" rel="noreferrer" title="ZenSpect repository on GitHub">abinrajmk8/</a>
       </div>
       <div class="rz rz-w" data-dir="w"></div>
       <div class="rz rz-e" data-dir="e"></div>

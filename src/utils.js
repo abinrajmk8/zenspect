@@ -312,19 +312,24 @@
     const elementFont = num(getComputedStyle(el).fontSize) || rootFont;
     return snippet.split("\n").map((line) => {
       const match = line.match(/^(\s*)([\w-]+)(:\s*)(.*)(;?)$/);
-      if (!match) return `<span class="css-selector">${escapeHtml(line)}</span>`;
-      const [, indent, property, separator, value, semicolon] = match;
-      const fontSizeBase = property === "font-size" && el.parentElement
-        ? num(getComputedStyle(el.parentElement).fontSize) || elementFont
-        : elementFont;
-      const units = escapeHtml(value).replace(/(-?\d*\.?\d+)(rem|em)\b/g, (token, amount, unit) => {
-        const px = Number(amount) * (unit === "rem" ? rootFont : fontSizeBase);
-        const tooltip = `${token} = ${fmtPx(px)}px`;
-        return `<span class="css-unit" title="${escapeHtml(tooltip)}">${token}</span>`;
-      });
-      const editAttr = editable.has(property) ? ` data-css-edit="${escapeHtml(property)}" title="Click to edit"` : "";
-      return `${escapeHtml(indent)}<span class="css-property">${escapeHtml(property)}</span><span class="css-punctuation">${escapeHtml(separator)}</span><span class="css-value"${editAttr}>${units}</span>${escapeHtml(semicolon)}`;
-    }).join("\n");
+      let content;
+      if (!match) {
+        content = `<span class="css-selector">${escapeHtml(line)}</span>`;
+      } else {
+        const [, indent, property, separator, value, semicolon] = match;
+        const fontSizeBase = property === "font-size" && el.parentElement
+          ? num(getComputedStyle(el.parentElement).fontSize) || elementFont
+          : elementFont;
+        const units = escapeHtml(value).replace(/(-?\d*\.?\d+)(rem|em)\b/g, (token, amount, unit) => {
+          const px = Number(amount) * (unit === "rem" ? rootFont : fontSizeBase);
+          const tooltip = `${token} = ${fmtPx(px)}px`;
+          return `<span class="css-unit" title="${escapeHtml(tooltip)}">${token}</span>`;
+        });
+        const editAttr = editable.has(property) ? ` data-css-edit="${escapeHtml(property)}" title="Click to edit"` : "";
+        content = `${escapeHtml(indent)}<span class="css-property">${escapeHtml(property)}</span><span class="css-punctuation">${escapeHtml(separator)}</span><span class="css-value"${editAttr}>${units}</span>${escapeHtml(semicolon)}`;
+      }
+      return `<span class="css-line"><span class="css-line-content">${content}</span><button class="css-line-copy" data-copy-css-line="${escapeHtml(line.trim())}" title="Copy this CSS line" aria-label="Copy CSS line">⧉</button></span>`;
+    }).join("");
   };
 
   window.__ZenSpect.utils = {
