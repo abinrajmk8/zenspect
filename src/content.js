@@ -11,7 +11,9 @@
   let paused = false;
   let continuousInspect = false;
   let dockSide = "right";
-  let darkTheme = window.matchMedia?.("(prefers-color-scheme: dark)").matches || false;
+  const THEMES = ["light", "midnight", "aurora", "sand"];
+  const THEME_ICONS = { light: "☀", midnight: "☾", aurora: "✦", sand: "◐" };
+  let themeIdx = window.matchMedia?.("(prefers-color-scheme: dark)").matches ? 1 : 0;
 
   const host = document.createElement("div");
   host.id = HOST_ID;
@@ -33,7 +35,7 @@
     <div id="ov-outline"></div>
     <div id="hover-pill"></div>
 
-    <div id="panel" class="${darkTheme ? "dark" : ""}">
+    <div id="panel" data-theme="${THEMES[themeIdx]}">
       <div id="topbar" class="topbar">
         <div class="brand">
           <span class="brand-mark">Z</span>
@@ -41,7 +43,7 @@
           <span class="stage-badge">v1</span>
         </div>
         <div class="win-btns">
-          <button id="btn-theme" class="icon-btn" title="Toggle Light / Dark theme">${darkTheme ? "☀" : "☾"}</button>
+          <button id="btn-theme" class="icon-btn" title="Switch theme (Light · Midnight · Aurora · Sand)">${THEME_ICONS[THEMES[themeIdx]]}</button>
           <button id="btn-pause" class="icon-btn" title="Pause inspection to interact with page">⏸</button>
           <button id="btn-continuous" class="icon-btn" title="Keep inspecting while hovering after pinning" aria-label="Continuous inspection" aria-pressed="false">⟳</button>
           <button id="btn-dock" class="icon-btn" title="Dock Left / Right">⇄</button>
@@ -126,9 +128,11 @@
   };
 
   btnTheme.addEventListener("click", () => {
-    darkTheme = !darkTheme;
-    panelCtrl.panel.classList.toggle("dark", darkTheme);
-    btnTheme.textContent = darkTheme ? "☀" : "☾";
+    themeIdx = (themeIdx + 1) % THEMES.length;
+    const theme = THEMES[themeIdx];
+    panelCtrl.panel.dataset.theme = theme;
+    btnTheme.textContent = THEME_ICONS[theme];
+    panelCtrl.showToast(`Theme: ${theme}`);
   });
 
   btnPause.addEventListener("click", () => {
