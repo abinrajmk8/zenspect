@@ -308,6 +308,25 @@
     return declarations;
   };
 
+  const statePseudos = /:(hover|active|focus-visible|focus-within|focus|visited|checked|disabled|enabled|required|optional|valid|invalid|read-only|read-write|placeholder-shown|target|link|any-link|open)\b/gi;
+  const selectorSpecificity = (selector) => {
+    const ids = (selector.match(/#[\w-]+/g) || []).length;
+    const pseudoElements = (selector.match(/::[\w-]+/g) || []).length;
+    const pseudoClasses = (selector.match(/:(?!:)[\w-]+(?:\([^)]*\))?/g) || []).length;
+    const classes = (selector.match(/\.[\w-]+/g) || []).length;
+    const attributes = (selector.match(/\[[^\]]+\]/g) || []).length;
+    const withoutNonTypes = selector.replace(/#[\w-]+|\.[\w-]+|\[[^\]]+\]|:{1,2}[\w-]+(?:\([^)]*\))?/g, " ");
+    const types = (withoutNonTypes.match(/(?:^|[\s>+~,])([a-z][\w-]*)/gi) || []).length;
+    return [ids, classes + attributes + pseudoClasses, types + pseudoElements];
+  };
+
+  const compareSpecificity = (left, right) => {
+    for (let i = 0; i < left.length; i++) {
+      if (left[i] !== right[i]) return left[i] - right[i];
+    }
+    return 0;
+  };
+
   const getMatchedCssRules = (el) => {
     const rules = [];
     const inaccessibleStylesheets = new Set();
@@ -334,7 +353,8 @@
           let inactiveState = false;
           try { matches = owner.matches(rule.selectorText); } catch (_) { /* unsupported selector */ }
           if (!matches) {
-            const withoutState = rule.selectorText.replace(/:(?:hover|active|focus-visible|focus-within|focus|visited)\b/gi, "");
+            const withoutState = rule.selectorText.replace(statePseudos, "");
+            statePseudos.lastIndex = 0;
             if (withoutState !== rule.selectorText) {
               try { matches = owner.matches(withoutState); inactiveState = matches; } catch (_) { /* unsupported selector */ }
             }
@@ -347,7 +367,12 @@
               conditions,
               source,
               inheritedFrom: owner === el ? "" : getSelector(owner),
-              inactiveState
+              inactiveState,
+              states: Array.from(new Set(Array.from(rule.selectorText.matchAll(statePseudos), (match) => match[1].toLowerCase()))),
+              active: !inactiveState,
+              specificity: selectorSpecificity(rule.selectorText),
+              effective: false,
+              owner
             });
           }
         }
@@ -369,7 +394,12 @@
           conditions: [],
           source: "",
           inheritedFrom: owner === el ? "" : getSelector(owner),
-          inactiveState: false
+          inactiveState: false,
+          states: [],
+          active: true,
+          specificity: [Number.MAX_SAFE_INTEGER, 0, 0],
+          effective: false,
+          owner
         });
       }
       for (const sheet of sheets) {
@@ -377,6 +407,31 @@
         catch (_) { inaccessibleStylesheets.add(sheet); }
       }
     }
+
+    const owners = new Set(rules.map((rule) => rule.owner));
+    for (const owner of owners) {
+      const winners = new Map();
+      const ownerRules = rules.filter((rule) => rule.owner === owner && rule.active);
+      ownerRules.forEach((rule, sourceOrder) => {
+        for (const text of rule.declarations) {
+          const colon = text.indexOf(":");
+          if (colon < 1) continue;
+          const rawProperty = text.slice(0, colon).trim();
+          const property = rawProperty.startsWith("--") ? rawProperty : rawProperty.toLowerCase();
+          const rawValue = text.slice(colon + 1).trim();
+          const important = /!important\s*$/i.test(rawValue);
+          const previous = winners.get(property);
+          const specificity = compareSpecificity(rule.specificity, previous?.rule.specificity || [0, 0, 0]);
+          const wins = !previous
+            || Number(important) > Number(previous.important)
+            || (important === previous.important && specificity > 0)
+            || (important === previous.important && specificity === 0 && sourceOrder >= previous.sourceOrder);
+          if (wins) winners.set(property, { rule, important, sourceOrder });
+        }
+      });
+      for (const winner of winners.values()) winner.rule.effective = true;
+    }
+    rules.forEach((rule) => { delete rule.owner; delete rule.active; delete rule.specificity; });
     return { rules, inaccessibleStylesheets: inaccessibleStylesheets.size };
   };
 

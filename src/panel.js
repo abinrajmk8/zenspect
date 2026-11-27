@@ -14,7 +14,7 @@
     let viewMode = "inspect";
     let cssBoxHeight = 200;
     let cssBoxObserver = null;
-    const collapsed = new Set(["matched-css"]);
+    const collapsed = new Set();
     const section = (id, title, content) => `
       <div class="sec ${collapsed.has(id) ? "collapsed" : ""}" data-sec="${id}">
         <button class="sec-title sec-toggle" data-toggle="${id}" aria-expanded="${!collapsed.has(id)}">
@@ -65,8 +65,8 @@
             <span class="tree-branch">└──</span>
             <code class="tree-location" title="src/${escapeHtml(source.path)}:${source.line}"><span class="tree-root">src</span><span class="tree-separator">/</span>${folders}<span class="tree-file">${escapeHtml(file)}</span><span class="tree-line-number">:${source.line}</span></code>
             ${isSelected ? `<span class="tree-current">selected</span>` : ""}
-            <button class="source-copy" data-copy-source="${escapeHtml(source.path)}:${source.line}" title="Copy relative path">Copy</button>
-            ${openable ? `<a class="source-open" href="${escapeHtml(vscodeHref)}" title="Open in VS Code">Open</a>` : ""}
+            <button class="source-copy" data-copy-source="${escapeHtml(source.path)}:${source.line}" title="Copy relative path" aria-label="Copy source path"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="2.5" width="8" height="10" rx="1.5"></rect><path d="M3 5v8.5A1.5 1.5 0 0 0 4.5 15H11"></path></svg></button>
+            ${openable ? `<a class="source-open" href="${escapeHtml(vscodeHref)}" title="Open in VS Code" aria-label="Open source in VS Code"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.8 1.1 9.6 8.6 4.3 4.5 1 6.1v11.8l3.3 1.6 5.3-4.1 8.2 7.5L23 20V4l-5.2-2.9ZM17.8 6v11.8l-5-5.9 5-5.9ZM4.4 9.1l3.9 2.9-3.9 2.9V9.1Z"></path></svg></a>` : ""}
           </div>
           ${index < sources.length - 1 ? `<ul class="source-tree-child">${renderSourceNode(sources, index + 1)}</ul>` : ""}
         </li>`;
@@ -111,6 +111,91 @@
         renderInspect(el, isPinned);
       });
       attachSourceCopyHandlers();
+    };
+
+    const ruleCategory = (property) => {
+      if (/^(font|text|letter|word|line-height|white-space|writing-mode)/.test(property)) return "fonts";
+      if (/^(display|flex|grid|gap|align|justify|place|order|position|top|right|bottom|left|z-index|overflow|float|clear|box-sizing)/.test(property)) return "layout";
+      if (/^(color|background|fill|stroke|opacity|caret-color|accent-color)/.test(property)) return "colors";
+      if (/^(margin|padding|gap|width|height|min-|max-|inset)/.test(property)) return "spacing";
+      if (/^(border|outline|box-shadow|text-shadow|transform|transition|filter|animation)/.test(property)) return "effects";
+      return "other";
+    };
+
+    const renderMatchedCssRules = (el, isPinned) => {
+      cssBoxObserver?.disconnect();
+      cssBoxObserver = null;
+      const canLoadRules = Boolean(el && isPinned);
+      const result = canLoadRules ? getMatchedCssRules(el) : { rules: [], inaccessibleStylesheets: 0 };
+      const states = ["hover", "active", "focus", "focus-visible", "focus-within", "checked", "disabled", "enabled", "required", "optional", "valid", "invalid", "read-only", "read-write", "placeholder-shown", "visited", "selected", "target", "link", "any-link", "open"];
+      const stateLabel = (state) => state === "active" ? "Pressed" : state.replace(/-([a-z])/g, (_, char) => char.toUpperCase()).replace(/^./, (char) => char.toUpperCase());
+      const rulesMarkup = result.rules.length
+        ? result.rules.map((rule) => {
+          const categories = Array.from(new Set(rule.declarations.map((declaration) => ruleCategory(declaration.split(":", 1)[0].trim().toLowerCase()))));
+          const stateNames = rule.states.length ? rule.states : ["base"];
+          const searchText = [rule.selector, ...rule.declarations, rule.inheritedFrom, rule.source, ...rule.conditions, ...rule.states].join(" ").toLowerCase();
+          const statesMarkup = rule.states.map((state) => `<span class="rule-chip">${stateLabel(state)}</span>`).join("");
+          const effect = rule.declarations.length ? String(rule.effective) : "empty";
+          const effectLabel = effect === "true" ? "Effective" : effect === "false" ? "Not affecting" : "Empty rule";
+          const metadata = [rule.inheritedFrom ? `Inherited from ${rule.inheritedFrom}` : "Selected element", rule.source, ...rule.conditions].filter(Boolean);
+          return `<article class="matched-rule" data-effective="${effect}" data-category="${categories.join(" ")}" data-states="${stateNames.join(" ")}" data-search="${escapeHtml(searchText)}">
+            <div class="matched-rule-header"><code>${escapeHtml(rule.selector)}</code><span class="rule-effect ${effect}">${effectLabel}</span></div>
+            <div class="matched-rule-origin" title="${escapeHtml(metadata.join(" · "))}">${escapeHtml(metadata.join(" · "))}</div>
+            ${statesMarkup || rule.inactiveState ? `<div class="matched-rule-states">${statesMarkup}${rule.inactiveState ? `<span class="rule-chip inactive">Inactive state</span>` : ""}</div>` : ""}
+            <pre class="matched-code"><code>${highlightCss(matchedRuleSnippet(rule), el)}</code></pre>
+          </article>`;
+        }).join("")
+        : `<div class="source-empty">${canLoadRules ? "No matching rules were found in accessible stylesheets." : "Pin an element to load and filter its matched CSS rules."}</div>`;
+
+      bodyEl.innerHTML = `<div class="matched-view">
+        <div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>${el ? escapeHtml(getSelector(el)) : "Matched CSS Rules"}${isPinned ? " · pinned" : ""}</span></div>
+        ${canLoadRules ? `<div class="matched-filters">
+          <input id="matched-search" type="search" placeholder="Search selectors, properties, values…" aria-label="Search matched CSS rules">
+          <div class="matched-filter-row">
+            <label>Impact<select id="matched-impact"><option value="all">All rules</option><option value="true">Effective</option><option value="false">Not affecting</option></select></label>
+            <label>Category<select id="matched-category"><option value="all">All categories</option><option value="fonts">Fonts &amp; text</option><option value="layout">Layout</option><option value="colors">Colors</option><option value="spacing">Spacing &amp; sizing</option><option value="effects">Borders &amp; effects</option><option value="other">Other</option></select></label>
+          </div>
+          <details class="state-filter"><summary>States <span>(select any)</span></summary><div class="state-options"><label><input type="checkbox" value="base">Base</label>${states.map((state) => `<label><input type="checkbox" value="${state}">${stateLabel(state)}</label>`).join("")}</div></details>
+          <div class="matched-result-count" id="matched-result-count"></div>
+        </div>
+        <div class="matched-rules-note">Effective status is estimated from active matches, importance, specificity, and source order.</div>
+        <div class="matched-rules" id="matched-rules">${rulesMarkup}</div>
+        ${result.inaccessibleStylesheets ? `<div class="source-empty">${result.inaccessibleStylesheets} stylesheet(s) are inaccessible to this extension.</div>` : ""}` : `<div class="source-empty">${el ? "Pin this element to load its CSS rules and filters." : "Inspect or pin an element first to see its matched CSS rules."}</div>`}
+      </div>`;
+
+      shadow.getElementById("act-back-inspect")?.addEventListener("click", () => {
+        viewMode = "inspect";
+        renderInspect(el, isPinned);
+      });
+      bodyEl.querySelectorAll("[data-copy-css-line]").forEach((button) => button.addEventListener("click", () => {
+        copyText(button.dataset.copyCssLine, "CSS line copied!");
+      }));
+
+      const search = shadow.getElementById("matched-search");
+      const impact = shadow.getElementById("matched-impact");
+      const category = shadow.getElementById("matched-category");
+      const cards = [...bodyEl.querySelectorAll(".matched-rule")];
+      const count = shadow.getElementById("matched-result-count");
+      const stateInputs = [...bodyEl.querySelectorAll(".state-options input")];
+      const applyFilters = () => {
+        const query = search.value.trim().toLowerCase();
+        const selectedStates = stateInputs.filter((input) => input.checked).map((input) => input.value);
+        let visible = 0;
+        cards.forEach((card) => {
+          const cardStates = card.dataset.states.split(" ");
+          const matches = (!query || card.dataset.search.includes(query))
+            && (impact.value === "all" || card.dataset.effective === impact.value)
+            && (category.value === "all" || card.dataset.category.split(" ").includes(category.value))
+            && (!selectedStates.length || selectedStates.some((state) => cardStates.includes(state)));
+          card.hidden = !matches;
+          if (matches) visible++;
+        });
+        count.textContent = `${visible} of ${cards.length} rules`;
+      };
+      if (search && impact && category && count) {
+        [search, impact, category, ...stateInputs].forEach((control) => control.addEventListener("input", applyFilters));
+        applyFilters();
+      }
     };
 
     const showToast = (msg) => {
@@ -224,6 +309,10 @@
         renderFileTree(el, isPinned);
         return;
       }
+      if (viewMode === "rules") {
+        renderMatchedCssRules(el, isPinned);
+        return;
+      }
 
       const r = el.getBoundingClientRect();
       const cs = getComputedStyle(el);
@@ -245,23 +334,6 @@
 
       const changes = getChanges(el);
       const cssBlock = buildCssSnippet(el, r, cs, Array.from(changes.keys()));
-      const matchedOpen = !collapsed.has("matched-css");
-      const matchedCss = isPinned && matchedOpen ? getMatchedCssRules(el) : null;
-      const matchedRulesMarkup = matchedCss?.rules.length
-        ? matchedCss.rules.map((rule) => {
-          const notes = [
-            rule.inheritedFrom ? `Inherited from ${rule.inheritedFrom}` : "",
-            rule.inactiveState ? "Pseudo state inactive" : "",
-            rule.source
-          ].filter(Boolean);
-          return `<article class="matched-rule">
-            <div class="matched-rule-origin" title="${escapeHtml(notes.join(" · "))}">${escapeHtml(notes.join(" · "))}</div>
-            <pre class="matched-code"><code>${highlightCss(matchedRuleSnippet(rule), el)}</code></pre>
-          </article>`;
-        }).join("")
-        : matchedCss
-          ? `<div class="source-empty">${matchedCss.inaccessibleStylesheets ? "Some stylesheet rules are hidden because the page blocks access to them." : "No matching rules were found in accessible stylesheets."}</div>`
-          : `<div class="source-empty">${isPinned ? "Expand this section to read matching stylesheet rules." : "Pin the element to inspect matching stylesheet rules."}</div>`;
       const canParent = el.parentElement && el.parentElement !== document.documentElement;
       const isFlexLayout = cs.display === "flex" || cs.display === "inline-flex";
       const isGridLayout = cs.display === "grid" || cs.display === "inline-grid";
@@ -291,6 +363,7 @@
             <button id="act-copy-css" class="btn-primary">Copy CSS</button>
             <button id="act-parent" class="btn-secondary" ${!canParent ? "disabled" : ""}>↑ Parent</button>
             <button id="act-file-tree" class="btn-secondary">File Tree</button>
+            <button id="act-matched-css" class="btn-secondary">CSS Rules</button>
             ${isPinned ? `<button id="act-unpin" class="btn-secondary">Unpin</button>` : ""}
           </div>
         </div>
@@ -370,9 +443,6 @@
             <button id="act-copy-changes" ${changes.size ? "" : "disabled"}>Copy Changes</button>
             <button id="act-reset-css" ${changes.size ? "" : "disabled"}>Reset</button>
           </div>`)}
-        ${section("matched-css", "Matched CSS Rules", `
-          <div class="matched-rules-note">Authored rules that match this element and its inherited styles. Some cross-origin stylesheets may be inaccessible.</div>
-          ${matchedRulesMarkup}`)}
         ${section("new-rule", "Add CSS rule", `
           <div class="new-rule-form">
             <label class="new-rule-field">Property<input id="new-css-property" type="text" placeholder="e.g. border-color" autocomplete="off" spellcheck="false"></label>
@@ -392,7 +462,6 @@
         if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
         btn.closest(".sec").classList.toggle("collapsed", collapsed.has(id));
         btn.setAttribute("aria-expanded", String(!collapsed.has(id)));
-        if (id === "matched-css" && !collapsed.has(id)) renderInspect(el, isPinned);
       }));
       bodyEl.querySelectorAll("[data-copy]").forEach((node) => node.addEventListener("click", () => copyText(node.dataset.copy, `${node.dataset.copy} copied!`)));
 
@@ -435,6 +504,10 @@
       shadow.getElementById("act-file-tree")?.addEventListener("click", () => {
         viewMode = "files";
         renderFileTree(el, isPinned);
+      });
+      shadow.getElementById("act-matched-css")?.addEventListener("click", () => {
+        viewMode = "rules";
+        renderMatchedCssRules(el, isPinned);
       });
       shadow.getElementById("act-unpin")?.addEventListener("click", () => handlers.onUnpin());
 
