@@ -87,29 +87,57 @@
     #ov-content { background: rgba(59, 130, 246, 0.26); }
     #ov-outline { position: fixed; pointer-events: none; border: 1.5px solid #3b82f6; display: none; }
 
-    /* Compact hover pill */
+    /* DevTools-style hover tooltip: header chip + property card */
     #hover-pill {
-      font-family: var(--font-mono);
       position: fixed;
       display: none;
-      align-items: center;
-      gap: 7px;
-      background: #111113;
-      color: #fafafa;
-      padding: 5px 9px;
-      border-radius: 6px;
-      border: 1px solid rgba(255,255,255,0.12);
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-      font-size: 11px;
-      box-shadow: 0 6px 20px rgba(0,0,0,0.35);
+      flex-direction: column;
+      gap: 8px;
+      width: max-content;
+      max-width: min(460px, calc(100vw - 16px));
+      font-family: var(--font-mono);
       pointer-events: none;
-      white-space: nowrap;
       z-index: 10;
     }
-    .pill-tag { color: #ffffff; font-weight: 600; }
-    .pill-dim { color: #a1a1aa; }
-    .pill-font { color: #93c5fd; }
-    .pill-swatch { width: 10px; height: 10px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.35); display: inline-block; }
+    .tip-head {
+      position: relative;
+      align-self: flex-start;
+      display: flex; flex-direction: column; gap: 2px;
+      padding: 8px 14px 7px;
+      background: #2b2d31;
+      color: #f1f3f4;
+      border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      font-size: 12.5px; font-weight: 700;
+      max-width: 100%;
+    }
+    .tip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .tip-tag { color: #f1f3f4; }
+    .tip-cls { color: #f1f3f4; opacity: 0.95; }
+    .tip-dim { font-size: 10.5px; font-weight: 500; color: #9aa0a6; }
+    .tip-dim i { font-style: normal; color: #f28ab2; }
+    .tip-head::after {
+      content: ""; position: absolute; left: 20px; top: -4px;
+      width: 9px; height: 9px; background: #2b2d31; transform: rotate(45deg); border-radius: 2px;
+    }
+    #hover-pill.above .tip-head::after { top: auto; bottom: -4px; }
+    .tip-card {
+      display: flex; flex-direction: column; gap: 5px;
+      padding: 14px 16px;
+      background: #2b2d31;
+      color: #e8eaed;
+      border-radius: 16px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.06);
+      font-size: 12px; line-height: 1.55;
+    }
+    .tip-row { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-width: 0; }
+    .tip-k { color: #f28ab2; flex-shrink: 0; }
+    .tip-k::after { content: ":"; color: #9aa0a6; }
+    .tip-v { display: flex; align-items: center; justify-content: flex-end; gap: 7px; min-width: 0; text-align: right; }
+    .tip-v span.txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .tip-sw { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; border: 1px solid rgba(255, 255, 255, 0.35); }
+    .tip-a11y { margin-top: 4px; padding-top: 9px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+    .tip-ok { color: #81c995; } .tip-bad { color: #f28b82; }
 
     /* Floating Panel */
     #panel {
