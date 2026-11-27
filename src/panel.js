@@ -12,6 +12,8 @@
     const toastEl = shadow.getElementById("toast");
     const editHistory = new WeakMap();
     let viewMode = "inspect";
+    let cssBoxHeight = 200;
+    let cssBoxObserver = null;
     const collapsed = new Set();
     const section = (id, title, content) => `
       <div class="sec ${collapsed.has(id) ? "collapsed" : ""}" data-sec="${id}">
@@ -79,6 +81,8 @@
     };
 
     const renderFileTree = (el, isPinned) => {
+      cssBoxObserver?.disconnect();
+      cssBoxObserver = null;
       const details = getReactDetails(el);
       bodyEl.innerHTML = `
         <div class="file-tree-view">
@@ -198,6 +202,8 @@
     });
 
     const renderInspect = (el, isPinned) => {
+      cssBoxObserver?.disconnect();
+      cssBoxObserver = null;
       if (!el) {
         bodyEl.innerHTML = `<div class="empty-state">Hover over any element to inspect its styles.<br/>Click an element to pin it.</div>`;
         return;
@@ -225,9 +231,9 @@
       const cw = fmtPx(Math.max(0, r.width - num(cs.borderLeftWidth) - num(cs.borderRightWidth) - num(cs.paddingLeft) - num(cs.paddingRight)));
       const ch = fmtPx(Math.max(0, r.height - num(cs.borderTopWidth) - num(cs.borderBottomWidth) - num(cs.paddingTop) - num(cs.paddingBottom)));
 
-      const cssBlock = buildCssSnippet(el, r, cs);
-      const canParent = el.parentElement && el.parentElement !== document.documentElement;
       const changes = getChanges(el);
+      const cssBlock = buildCssSnippet(el, r, cs, Array.from(changes.keys()));
+      const canParent = el.parentElement && el.parentElement !== document.documentElement;
 
       bodyEl.innerHTML = `
         <div>
@@ -309,12 +315,24 @@
 
         ${section("css", "CSS", `
           <div class="css-panel-toolbar"><span>Computed and authored declarations</span><button id="act-copy-css-panel" title="Copy complete CSS rule">Copy CSS</button></div>
-          <pre class="code-box"><code>${highlightCss(cssBlock, el)}</code></pre>
+          <pre class="code-box" style="height:${cssBoxHeight}px" title="Drag the lower-right corner to resize"><code>${highlightCss(cssBlock, el)}</code></pre>
           <div class="css-edit-actions">
             <button id="act-copy-changes" ${changes.size ? "" : "disabled"}>Copy Changes</button>
             <button id="act-reset-css" ${changes.size ? "" : "disabled"}>Reset</button>
           </div>`)}
+        ${section("new-rule", "Add CSS rule", `
+          <div class="new-rule-form">
+            <label class="new-rule-field">Property<input id="new-css-property" type="text" placeholder="e.g. border-color" autocomplete="off" spellcheck="false"></label>
+            <label class="new-rule-field">Value<input id="new-css-value" type="text" placeholder="e.g. #1a73e8" autocomplete="off" spellcheck="false"></label>
+            <div class="new-rule-actions"><button id="act-add-css-rule" class="btn-secondary">Add rule</button><span id="new-css-error" class="new-rule-error" role="status"></span></div>
+          </div>`)}
       `;
+
+      const cssBox = bodyEl.querySelector(".code-box");
+      if (cssBox && typeof ResizeObserver !== "undefined") {
+        cssBoxObserver = new ResizeObserver(() => { cssBoxHeight = cssBox.offsetHeight; });
+        cssBoxObserver.observe(cssBox);
+      }
 
       bodyEl.querySelectorAll("[data-toggle]").forEach((btn) => btn.addEventListener("click", () => {
         const id = btn.dataset.toggle;
@@ -329,6 +347,36 @@
       bodyEl.querySelectorAll("[data-copy-css-line]").forEach((button) => button.addEventListener("click", () => {
         copyText(button.dataset.copyCssLine, "CSS line copied!");
       }));
+      shadow.getElementById("act-add-css-rule")?.addEventListener("click", () => {
+        const property = shadow.getElementById("new-css-property").value.trim();
+        const value = shadow.getElementById("new-css-value").value.trim();
+        const error = shadow.getElementById("new-css-error");
+        const validProperty = /^(?:--[\w-]+|[a-z][a-z-]*)$/i.test(property);
+        const validValue = value && (property.startsWith("--") || CSS.supports(property, value));
+        if (!validProperty || !validValue) {
+          error.textContent = "Enter a valid CSS property and value.";
+          return;
+        }
+
+        let edit = changes.get(property);
+        if (!edit) {
+          edit = {
+            originalDeclarations: [{
+              name: property,
+              value: el.style.getPropertyValue(property),
+              priority: el.style.getPropertyPriority(property)
+            }],
+            value
+          };
+          changes.set(property, edit);
+        } else {
+          edit.value = value;
+        }
+        el.style.setProperty(property, value, "important");
+        edit.value = el.style.getPropertyValue(property) || value;
+        handlers.onStyleChange?.(el);
+        renderInspect(el, isPinned);
+      });
       shadow.getElementById("act-parent")?.addEventListener("click", () => handlers.onSelectParent());
       shadow.getElementById("act-file-tree")?.addEventListener("click", () => {
         viewMode = "files";
@@ -429,6 +477,7 @@
     const setStatus = (msg) => { statusTxt.textContent = msg; };
 
     const cleanup = () => {
+      cssBoxObserver?.disconnect();
       window.removeEventListener("mousemove", onDragMove, true);
       window.removeEventListener("mouseup", onDragUp, true);
     };

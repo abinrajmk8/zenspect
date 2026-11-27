@@ -255,7 +255,7 @@
     };
   };
 
-  const buildCssSnippet = (el, r, cs) => {
+  const buildCssSnippet = (el, r, cs, modifiedProperties = []) => {
     const selector = getSelector(el);
     const declarations = new Map();
     const readRules = (rules) => {
@@ -298,8 +298,16 @@
       ...(bgHex !== "transparent" ? [["background-color", authored("background-color", bgHex)]] : []),
       ["border-radius", authored("border-radius", cs.borderRadius)],
       ...(cs.boxShadow !== "none" ? [["box-shadow", authored("box-shadow", cs.boxShadow)]] : [])
-    ].map(([property, value]) => `  ${property}: ${value};`);
-    return `${selector} {\n${lines.join("\n")}\n}`;
+    ];
+    const included = new Set(lines.map(([property]) => property));
+    for (const property of modifiedProperties) {
+      if (included.has(property)) continue;
+      const value = authored(property, cs.getPropertyValue(property));
+      if (!value) continue;
+      lines.push([property, value]);
+      included.add(property);
+    }
+    return `${selector} {\n${lines.map(([property, value]) => `  ${property}: ${value};`).join("\n")}\n}`;
   };
 
   const escapeHtml = (value) => value.replace(/[&<>"']/g, (char) => ({
