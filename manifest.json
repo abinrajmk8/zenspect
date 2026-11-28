@@ -13,13 +13,13 @@
     "storage"
   ],
   "action": {
-    "default_title": "Toggle ZenSpect (Alt+Shift+S)",
+    "default_title": "Toggle ZenSpect (Alt+Shift+Z)",
     "default_icon": "icons/icon.svg"
   },
   "commands": {
-    "_execute_action": {
+    "toggle-inspector": {
       "suggested_key": {
-        "default": "Alt+Shift+S"
+        "default": "Alt+Shift+Z"
       },
       "description": "Toggle ZenSpect Inspector"
     }

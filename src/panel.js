@@ -2,7 +2,7 @@
   window.__ZenSpect = window.__ZenSpect || {};
 
   window.__ZenSpect.createPanel = (shadow, handlers) => {
-    const { num, fmtPx, rgbToHex, getContrast, getSelector, getReactComponent, getReactDetails, buildCssSnippet, getMatchedCssRules, highlightCss } =
+    const { num, fmtPx, rgbToHex, getContrast, getSelector, getUniqueSelector, getReactComponent, getReactDetails, buildCssSnippet, getMatchedCssRules, highlightCss, getCssValueSuggestions, getPageAudit, getSourceFileContent } =
       window.__ZenSpect.utils;
 
     const panel = shadow.getElementById("panel");
@@ -11,9 +11,46 @@
     const statusTxt = shadow.getElementById("status-txt");
     const toastEl = shadow.getElementById("toast");
     const editHistory = new WeakMap();
+    const ruleEditHistory = new WeakMap();
     let viewMode = "inspect";
+    let fileTreeElement = null;
     let cssBoxHeight = 200;
     let cssBoxObserver = null;
+    let lastInspect = { el: null, isPinned: false };
+    let forcedPseudoStates = new Set();
+    const SAVED_OVERRIDES_KEY = "zenspectSavedOverrides";
+    const renderSettings = async () => {
+      viewMode = "settings";
+      const store = (typeof browser !== "undefined" && browser.storage && browser.storage.local) || null;
+      const settings = await store?.get(["zenspectFontSize", "zenspectOverlayOpacity"]).catch(() => ({})) || {};
+      const size = Number(settings.zenspectFontSize) || 12.5;
+      const opacity = Number(settings.zenspectOverlayOpacity) || 0.08;
+      bodyEl.innerHTML = `<div class="settings-view">
+        <div class="file-tree-toolbar"><button id="settings-back" class="btn-secondary">← Inspect</button><span>Settings</span></div>
+        <label class="settings-field"><span>Interface font size</span><select id="settings-font-size">
+          ${[[11, "Small"], [12.5, "Default"], [14, "Large"], [16, "Extra large"]].map(([value, label]) => `<option value="${value}" ${size === value ? "selected" : ""}>${label}</option>`).join("")}
+        </select></label>
+        <label class="settings-field"><span>Hover overlay opacity <output id="settings-opacity-value">${Math.round(opacity * 100)}%</output></span><input id="settings-opacity" type="range" min="0.02" max="0.18" step="0.01" value="${opacity}"></label>
+        <div class="settings-field"><span>Toggle shortcut</span><button id="settings-shortcut" class="btn-secondary">Customize in browser settings</button></div>
+        <div class="source-empty">Shortcut: Alt+Shift+Z by default. Change it in Firefox’s extension shortcut settings.</div>
+      </div>`;
+      bodyEl.querySelector("#settings-back")?.addEventListener("click", () => { viewMode = "inspect"; renderInspect(lastInspect.el, lastInspect.isPinned); });
+      bodyEl.querySelector("#settings-font-size")?.addEventListener("change", async (event) => {
+        const value = Number(event.target.value);
+        panel.style.fontSize = `${value}px`;
+        await store?.set({ zenspectFontSize: value });
+      });
+      bodyEl.querySelector("#settings-opacity")?.addEventListener("input", async (event) => {
+        const value = Number(event.target.value);
+        shadow.host.style.setProperty("--box-opacity", value);
+        bodyEl.querySelector("#settings-opacity-value").textContent = `${Math.round(value * 100)}%`;
+        await store?.set({ zenspectOverlayOpacity: value });
+      });
+      bodyEl.querySelector("#settings-shortcut")?.addEventListener("click", async () => {
+        try { await browser.commands.openShortcutSettings(); }
+        catch { showToast("Open about:addons → Manage Extension Shortcuts"); }
+      });
+    };
     const collapsed = new Set();
     const section = (id, title, content) => `
       <div class="sec ${collapsed.has(id) ? "collapsed" : ""}" data-sec="${id}">
@@ -48,10 +85,20 @@
       return changes;
     };
 
+    const getRuleChanges = (el) => {
+      let changes = ruleEditHistory.get(el);
+      if (!changes) {
+        changes = new Map();
+        ruleEditHistory.set(el, changes);
+      }
+      return changes;
+    };
+
     const sourceMarkup = (details, alwaysShow = false) => {
       if (!alwaysShow && !details.sources.length && !details.testId && !Object.keys(details.props).length) return "";
       const renderSourceNode = (sources, index = 0) => {
         const source = sources[index];
+        const sourceIndex = details.sources.indexOf(source);
         const parts = source.path.split("/");
         const file = parts.pop();
         const folders = parts.map((folder) => `<span class="tree-folder">${escapeHtml(folder)}</span><span class="tree-separator">/</span>`).join("");
@@ -65,6 +112,7 @@
             <span class="tree-branch">└──</span>
             <code class="tree-location" title="src/${escapeHtml(source.path)}:${source.line}"><span class="tree-root">src</span><span class="tree-separator">/</span>${folders}<span class="tree-file">${escapeHtml(file)}</span><span class="tree-line-number">:${source.line}</span></code>
             ${isSelected ? `<span class="tree-current">selected</span>` : ""}
+            <button class="source-preview-trigger" data-source-index="${sourceIndex}" title="Preview this source file">Preview</button>
             <button class="source-copy" data-copy-source="${escapeHtml(source.path)}:${source.line}" title="Copy relative path" aria-label="Copy source path"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5" y="2.5" width="8" height="10" rx="1.5"></rect><path d="M3 5v8.5A1.5 1.5 0 0 0 4.5 15H11"></path></svg></button>
             ${openable ? `<a class="source-open" href="${escapeHtml(vscodeHref)}" title="Open in VS Code" aria-label="Open source in VS Code"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M17.8 1.1 9.6 8.6 4.3 4.5 1 6.1v11.8l3.3 1.6 5.3-4.1 8.2 7.5L23 20V4l-5.2-2.9ZM17.8 6v11.8l-5-5.9 5-5.9ZM4.4 9.1l3.9 2.9-3.9 2.9V9.1Z"></path></svg></a>` : ""}
           </div>
@@ -92,7 +140,96 @@
       });
     };
 
+    const renderStateView = (el, isPinned) => {
+      const states = ["hover", "active", "focus", "focus-visible", "focus-within", "checked", "disabled", "enabled", "required", "valid", "invalid"];
+      if (!isPinned && forcedPseudoStates.size) {
+        forcedPseudoStates.clear();
+        handlers.onForcedStatesChange?.(el, []);
+      }
+      bodyEl.innerHTML = `<div class="audit-view"><div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>Force element states</span></div><div class="audit-summary">Emulates common pseudo states by replaying accessible CSS rules. Some browser-native states may not be fully reproducible.</div>${isPinned ? `<div class="forced-state-list">${states.map((state) => `<label><input type="checkbox" value="${state}" ${forcedPseudoStates.has(state) ? "checked" : ""}>:${state}</label>`).join("")}</div><button id="act-clear-states" class="btn-secondary">Clear forced states</button>` : `<div class="source-empty">Pin an element first to preview its pseudo states.</div>`}</div>`;
+      shadow.getElementById("act-back-inspect")?.addEventListener("click", () => { viewMode = "inspect"; renderInspect(el, isPinned); });
+      bodyEl.querySelectorAll(".forced-state-list input").forEach((input) => input.addEventListener("change", () => {
+        if (input.checked) forcedPseudoStates.add(input.value); else forcedPseudoStates.delete(input.value);
+        handlers.onForcedStatesChange?.(el, [...forcedPseudoStates]);
+      }));
+      shadow.getElementById("act-clear-states")?.addEventListener("click", () => {
+        forcedPseudoStates.clear();
+        handlers.onForcedStatesChange?.(el, []);
+        renderStateView(el, isPinned);
+      });
+    };
+
+    const renderChangesView = (el, isPinned) => {
+      const inline = getChanges(el);
+      const matched = getRuleChanges(el);
+      const entries = [
+        ...[...inline].map(([property, edit]) => ({ property, value: edit.value, source: "Inline preview" })),
+        ...[...matched.values()].map((edit) => ({ property: edit.property, value: edit.value, source: edit.fallback ? "Inline override" : edit.selector }))
+      ];
+      bodyEl.innerHTML = `<div class="audit-view"><div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>Changes</span></div><div class="audit-summary">Temporary CSS edits for ${escapeHtml(el ? getSelector(el) : "the selected element")}.</div>${entries.length ? `<div class="change-list">${entries.map((entry) => `<div class="change-entry"><code>${escapeHtml(entry.property)}: ${escapeHtml(entry.value)};</code><small>${escapeHtml(entry.source)}</small></div>`).join("")}</div><div class="audit-actions"><button id="act-save-overrides" class="btn-primary">Save for this page</button><button id="act-reset-all-changes" class="btn-secondary">Reset changes</button><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>` : `<div class="source-empty">No CSS edits have been made for this element yet.</div><div class="audit-actions"><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>`}</div>`;
+      shadow.getElementById("act-back-inspect")?.addEventListener("click", () => { viewMode = "inspect"; renderInspect(el, isPinned); });
+      const store = (typeof browser !== "undefined" && browser.storage?.local) || null;
+      const scope = `${location.origin}${location.pathname}`;
+      const selector = el ? getUniqueSelector(el) : "";
+      shadow.getElementById("act-save-overrides")?.addEventListener("click", async () => {
+        if (!store || !el || !selector) { showToast("Extension storage is unavailable."); return; }
+        const styles = {};
+        for (const [property, edit] of inline) styles[property] = edit.value;
+        for (const edit of matched.values()) styles[edit.property] = edit.value;
+        const originalStyles = {};
+        for (const property of Object.keys(styles)) {
+          const inlineEdit = inline.get(property);
+          const ruleEdit = [...matched.values()].find((edit) => edit.property === property);
+          const original = inlineEdit?.originalDeclarations?.find((entry) => entry.name === property);
+          originalStyles[property] = {
+            value: ruleEdit?.fallback ? ruleEdit.fallbackOriginalValue : original?.value ?? el.style.getPropertyValue(property),
+            priority: ruleEdit?.fallback ? ruleEdit.fallbackOriginalPriority : original?.priority ?? el.style.getPropertyPriority(property)
+          };
+        }
+        const saved = await store.get(SAVED_OVERRIDES_KEY).catch(() => ({}));
+        const all = saved[SAVED_OVERRIDES_KEY] || {};
+        const pageRules = (all[scope] || []).filter((entry) => entry.selector !== selector);
+        pageRules.push({ selector, styles, originalStyles });
+        all[scope] = pageRules;
+        await store.set({ [SAVED_OVERRIDES_KEY]: all }).catch(() => {});
+        showToast("Overrides saved for this page.");
+      });
+      shadow.getElementById("act-remove-saved-overrides")?.addEventListener("click", async () => {
+        if (!store || !selector) return;
+        const saved = await store.get(SAVED_OVERRIDES_KEY).catch(() => ({}));
+        const all = saved[SAVED_OVERRIDES_KEY] || {};
+        const entry = (all[scope] || []).find((item) => item.selector === selector);
+        for (const [property, original] of Object.entries(entry?.originalStyles || {})) {
+          if (original.value) el.style.setProperty(property, original.value, original.priority || "");
+          else el.style.removeProperty(property);
+        }
+        all[scope] = (all[scope] || []).filter((entry) => entry.selector !== selector);
+        await store.set({ [SAVED_OVERRIDES_KEY]: all }).catch(() => {});
+        handlers.onStyleChange?.(el);
+        showToast("Saved overrides removed.");
+      });
+      shadow.getElementById("act-reset-all-changes")?.addEventListener("click", () => {
+        for (const edit of inline.values()) {
+          for (const original of edit.originalDeclarations || []) {
+            if (original.value) el.style.setProperty(original.name, original.value, original.priority || "");
+            else el.style.removeProperty(original.name);
+          }
+        }
+        for (const edit of matched.values()) {
+          try { if (edit.originalValue) edit.style.setProperty(edit.property, edit.originalValue, edit.originalPriority || ""); else edit.style.removeProperty(edit.property); } catch (_) { /* read-only rule */ }
+          if (edit.fallback) {
+            if (edit.fallbackOriginalValue) el.style.setProperty(edit.property, edit.fallbackOriginalValue, edit.fallbackOriginalPriority || "");
+            else el.style.removeProperty(edit.property);
+          }
+        }
+        inline.clear(); matched.clear();
+        handlers.onStyleChange?.(el);
+        renderChangesView(el, isPinned);
+      });
+    };
+
     const renderFileTree = (el, isPinned) => {
+      fileTreeElement = el;
       cssBoxObserver?.disconnect();
       cssBoxObserver = null;
       const details = getReactDetails(el);
@@ -103,6 +240,7 @@
             <span>${details.componentName ? escapeHtml(details.componentName) : "File tree"}</span>
           </div>
           ${sourceMarkup(details, true)}
+          <div id="source-preview" class="source-preview-panel"><div class="source-empty">Choose a file in the tree to preview its source.</div></div>
           ${isPinned ? `<div class="sub-dim">Pinned element</div>` : ""}
         </div>
       `;
@@ -111,6 +249,134 @@
         renderInspect(el, isPinned);
       });
       attachSourceCopyHandlers();
+      const preview = shadow.getElementById("source-preview");
+      let requestId = 0;
+      const showPreview = async (source) => {
+        const currentRequest = ++requestId;
+        preview.innerHTML = `<div class="source-empty">Loading ${escapeHtml(source.path)}…</div>`;
+        const result = await getSourceFileContent(source);
+        if (currentRequest !== requestId) return;
+        if (!result) {
+          preview.innerHTML = `<div class="source-empty">Source text is unavailable for ${escapeHtml(source.path)}. The page did not expose this file or an accessible source map.</div>`;
+          return;
+        }
+        const lines = result.content.split(/\r?\n/);
+        const start = Math.max(1, source.line - 2);
+        const end = Math.min(lines.length, source.line + 2);
+        const excerpt = lines.slice(start - 1, end).map((line, index) => {
+          const lineNumber = start + index;
+          return `<span class="source-snippet-line${lineNumber === source.line ? " current" : ""}"><span class="source-snippet-number">${lineNumber}</span><code>${escapeHtml(line) || " "}</code></span>`;
+        }).join("");
+        preview.innerHTML = `<div class="source-preview-heading"><code>${escapeHtml(source.path)}:${source.line}</code><button class="btn-secondary" id="act-view-full-source">View full file</button></div><pre class="source-snippet">${excerpt}</pre>`;
+        preview.querySelector("#act-view-full-source")?.addEventListener("click", () => {
+          const tab = window.open("about:blank", "_blank");
+          if (!tab) { showToast("Allow pop-ups to open the source preview."); return; }
+          const fullLines = result.content.split(/\r?\n/).map((line, index) => {
+            const lineNumber = index + 1;
+            return `<span id="line-${lineNumber}" class="full-source-line${lineNumber === source.line ? " current" : ""}"><span>${lineNumber}</span><code>${escapeHtml(line) || " "}</code></span>`;
+          }).join("");
+          tab.document.open();
+          tab.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(source.path)}:${source.line}</title><style>body{margin:0;background:#111;color:#eee;font:13px/1.6 ui-monospace,monospace}header{position:sticky;top:0;padding:10px 16px;background:#1b1b1b;border-bottom:1px solid #333}pre{margin:0;padding:12px 0;overflow:auto}.full-source-line{display:flex;min-height:1.6em}.full-source-line>span{width:5em;flex:0 0 5em;padding-right:1em;text-align:right;color:#777;user-select:none}.full-source-line code{white-space:pre}.full-source-line.current{background:#5b4b00;color:#fff2b2}#line-${source.line}{scroll-margin-top:52px}</style></head><body><header>${escapeHtml(source.path)} · line ${source.line}</header><pre>${fullLines}</pre><script>location.hash='line-${source.line}'</script></body></html>`);
+          tab.document.close();
+        });
+      };
+      bodyEl.querySelectorAll("[data-source-index]").forEach((button) => button.addEventListener("click", () => {
+        const source = details.sources[Number(button.dataset.sourceIndex)];
+        if (source) showPreview(source);
+      }));
+      if (details.sources.length) showPreview(details.sources[0]);
+    };
+
+    const renderAuditView = (kind, el, isPinned) => {
+      cssBoxObserver?.disconnect();
+      cssBoxObserver = null;
+      const data = kind === "animations" ? (document.getAnimations?.() || []) : getPageAudit(kind);
+      const labels = { colors: "Colors", fonts: "Fonts", assets: "Assets", accessibility: "Accessibility", overview: "CSS overview", animations: "Animations" };
+      const toolbar = `<div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>Page ${labels[kind]} audit</span><button id="act-rescan-audit" class="btn-secondary">Rescan</button></div>`;
+      let markup = "";
+      if (kind === "colors") {
+        const roleLabels = { background: "Backgrounds", text: "Text", border: "Borders" };
+        markup = Object.entries(data).map(([role, colors]) => `<section class="audit-group"><h3>${roleLabels[role]}</h3>${colors.length ? `<div class="audit-color-list">${colors.map((item) => `<button class="audit-color" data-audit-copy="${item.value}" title="Copy ${item.value}"><span class="audit-swatch" style="background:${item.value}"></span><code>${escapeHtml(item.value)}</code><small>${item.count} element${item.count === 1 ? "" : "s"}</small></button>`).join("")}</div>` : `<div class="source-empty">No ${roleLabels[role].toLowerCase()} colors found.</div>`}</section>`).join("");
+      } else if (kind === "fonts") {
+        markup = data.length ? data.map((font, index) => `<article class="audit-font-card"><div class="audit-font-heading"><strong>${escapeHtml(font.name)}</strong><span>${font.count} element${font.count === 1 ? "" : "s"}</span></div><div class="audit-font-preview" data-font-family="${escapeHtml(font.name)}">The quick brown fox 0123</div><div class="audit-font-combos">${font.combinations.slice(0, 8).map((combo) => `<span>${escapeHtml(combo.label)} <small>×${combo.count}</small></span>`).join("")}</div></article>`).join("") : `<div class="source-empty">No fonts found on this page.</div>`;
+      } else if (kind === "accessibility") {
+        markup = data.length ? `<div class="audit-issues">${data.map((issue, index) => `<button class="audit-issue" data-audit-index="${index}"><span class="issue-type">${escapeHtml(issue.type)}</span><code>${escapeHtml(issue.selector)}</code><span>${escapeHtml(issue.message)}</span>${issue.text ? `<small>${escapeHtml(issue.text)}</small>` : ""}</button>`).join("")}</div>` : `<div class="source-empty">No issues found by these automated checks.</div>`;
+      } else if (kind === "overview") {
+        markup = `<div class="audit-overview-stats"><div><strong>${data.styleRuleCount}${data.truncated ? "+" : ""}</strong><span>CSS rules scanned</span></div><div><strong>${data.unusedRules.length}</strong><span>unmatched selectors</span></div><div><strong>${data.ineffectiveDeclarations.length}</strong><span>likely ineffective</span></div><div><strong>${data.mediaQueries.length}</strong><span>media queries</span></div></div><section class="audit-group"><h3>Likely ineffective declarations</h3>${data.ineffectiveDeclarations.length ? `<div class="audit-issues">${data.ineffectiveDeclarations.map((item, index) => `<button class="audit-issue" data-ineffective-index="${index}"><span class="issue-type">${escapeHtml(item.property)}: ${escapeHtml(item.value)}</span><code>${escapeHtml(item.selector)}</code><span>${escapeHtml(item.reason)}</span><small>${escapeHtml(item.source)}</small></button>`).join("")}</div>` : `<div class="source-empty">No common layout-context issues found.</div>`}</section><section class="audit-group"><h3>Selectors with no matching elements</h3>${data.unusedRules.length ? `<div class="audit-issues">${data.unusedRules.map((rule) => `<div class="audit-issue"><code>${escapeHtml(rule.selector)}</code><span>${rule.declarations} declarations · ${escapeHtml(rule.source)}</span></div>`).join("")}</div>` : `<div class="source-empty">No unmatched static selectors found.</div>`}</section><section class="audit-group"><h3>Media queries</h3>${data.mediaQueries.length ? `<div class="audit-issues">${data.mediaQueries.map((query) => `<div class="audit-issue"><code>${escapeHtml(query.condition)}</code><span>${query.count} rule${query.count === 1 ? "" : "s"}</span></div>`).join("")}</div>` : `<div class="source-empty">No media queries found.</div>`}</section>${data.inaccessibleStylesheets ? `<div class="source-empty">${data.inaccessibleStylesheets} cross-origin stylesheet(s) could not be scanned.</div>` : ""}${data.truncated ? `<div class="source-empty">Scan stopped at 3,000 rules to keep the page responsive.</div>` : ""}<div class="source-empty">Findings are heuristics. Unmatched selectors can be used in dynamic states; layout warnings cover common cases and may need manual review.</div>`;
+      } else if (kind === "animations") {
+        markup = data.length ? `<div class="animation-list">${data.map((animation, index) => {
+          const target = animation.effect?.target;
+          const timing = animation.effect?.getComputedTiming?.() || {};
+          return `<article class="animation-card" data-animation-index="${index}"><div class="audit-font-heading"><strong>${escapeHtml(target ? getSelector(target) : "Document animation")}</strong><span>${escapeHtml(animation.playState)}</span></div><div class="audit-summary">${escapeHtml(animation.effect?.constructor?.name || "Animation")} · ${escapeHtml(String(timing.duration ?? "auto"))} ms</div><label class="animation-rate">Speed<select data-animation-rate="${index}">${[0.25, 0.5, 1, 2, 4].map((rate) => `<option value="${rate}" ${animation.playbackRate === rate ? "selected" : ""}>${rate}×</option>`).join("")}</select></label><div class="audit-asset-actions"><button class="btn-secondary" data-animation-action="toggle" data-animation-index="${index}">${animation.playState === "running" ? "Pause" : "Play"}</button><button class="btn-secondary" data-animation-action="reverse" data-animation-index="${index}">Reverse</button></div></article>`;
+        }).join("")}</div>` : `<div class="source-empty">No active Web Animations API animations found.</div>`;
+      } else {
+        markup = data.length ? `<div class="audit-assets">${data.map((asset, index) => {
+          const preview = asset.type === "svg"
+            ? `<img class="asset-preview asset-svg-preview" data-svg-preview="${index}" alt="">`
+            : /^(?:https?:|data:image\/)/i.test(asset.url) ? `<img class="asset-preview" data-asset-preview-index="${index}" src="${escapeHtml(asset.url)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : `<div class="asset-preview asset-preview-empty">No preview</div>`;
+          const dimensions = asset.width && asset.height ? `${asset.width} × ${asset.height}px` : "Dimensions unavailable";
+          return `<article class="audit-asset-card">${preview}<div class="audit-asset-info"><strong>${asset.type === "svg" ? escapeHtml(asset.label) : asset.type === "background" ? "CSS background image" : escapeHtml(asset.alt || "Image")}</strong><span data-asset-dimensions-index="${index}">${escapeHtml(dimensions)}${asset.count > 1 ? ` · ${asset.count} uses` : ""}</span><code title="${escapeHtml(asset.url || "Inline SVG")}">${escapeHtml(asset.url || "Inline SVG")}</code><div class="audit-asset-actions">${asset.url ? `<button class="btn-secondary" data-copy-audit-url="${escapeHtml(asset.url)}">Copy URL</button>` : ""}${asset.type === "svg" ? `<button class="btn-secondary" data-copy-svg-index="${index}">Copy SVG</button>` : ""}</div></div></article>`;
+        }).join("")}</div>` : `<div class="source-empty">No images, CSS background images, or inline SVG assets found.</div>`;
+      }
+      const summary = kind === "colors" ? "Colors are counted by element and grouped by use." : kind === "fonts" ? `${data.length} font famil${data.length === 1 ? "y" : "ies"} found.` : kind === "assets" ? `${data.length} asset${data.length === 1 ? "" : "s"} found.` : kind === "accessibility" ? `${data.length} potential accessibility issue${data.length === 1 ? "" : "s"}. These checks are automated hints, not a complete accessibility audit.` : kind === "overview" ? "Static stylesheet overview for the current document." : `${data.length} animation${data.length === 1 ? "" : "s"} detected.`;
+      bodyEl.innerHTML = `<div class="audit-view">${toolbar}<div class="audit-summary">${summary}</div>${markup}</div>`;
+      shadow.getElementById("act-back-inspect")?.addEventListener("click", () => {
+        viewMode = "inspect";
+        renderInspect(el, isPinned);
+      });
+      shadow.getElementById("act-rescan-audit")?.addEventListener("click", () => renderAuditView(kind, el, isPinned));
+      bodyEl.querySelectorAll("[data-audit-copy]").forEach((button) => button.addEventListener("click", () => copyText(button.dataset.auditCopy, `${button.dataset.auditCopy} copied!`)));
+      bodyEl.querySelectorAll("[data-font-family]").forEach((preview) => { preview.style.fontFamily = preview.dataset.fontFamily; });
+      bodyEl.querySelectorAll("[data-copy-audit-url]").forEach((button) => button.addEventListener("click", () => copyText(button.dataset.copyAuditUrl, "Asset URL copied!")));
+      bodyEl.querySelectorAll("[data-copy-svg-index]").forEach((button) => button.addEventListener("click", () => {
+        const asset = data[Number(button.dataset.copySvgIndex)];
+        if (asset?.markup) copyText(asset.markup, "SVG markup copied!");
+      }));
+      bodyEl.querySelectorAll("[data-svg-preview]").forEach((image) => {
+        const markup = data[Number(image.dataset.svgPreview)]?.markup;
+        if (markup) image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`;
+      });
+      bodyEl.querySelectorAll("[data-audit-index]").forEach((row) => {
+        const issue = data[Number(row.dataset.auditIndex)];
+        row.addEventListener("mouseenter", () => handlers.onAuditHighlight?.(issue?.element, true));
+        row.addEventListener("mouseleave", () => handlers.onAuditHighlight?.(issue?.element, false));
+        row.addEventListener("click", () => {
+          if (!issue?.element) return;
+          viewMode = "inspect";
+          handlers.onAuditSelect?.(issue.element);
+        });
+      });
+      bodyEl.querySelectorAll("[data-ineffective-index]").forEach((row) => {
+        const item = data.ineffectiveDeclarations[Number(row.dataset.ineffectiveIndex)];
+        row.addEventListener("mouseenter", () => handlers.onAuditHighlight?.(item?.element, true));
+        row.addEventListener("mouseleave", () => handlers.onAuditHighlight?.(item?.element, false));
+        row.addEventListener("click", () => {
+          if (!item?.element) return;
+          viewMode = "inspect";
+          handlers.onAuditSelect?.(item.element);
+        });
+      });
+      bodyEl.querySelectorAll("[data-animation-action]").forEach((button) => button.addEventListener("click", () => {
+        const animation = data[Number(button.dataset.animationIndex)];
+        if (!animation) return;
+        if (button.dataset.animationAction === "reverse") animation.reverse();
+        else if (animation.playState === "running") animation.pause(); else animation.play();
+        button.textContent = animation.playState === "running" ? "Pause" : "Play";
+        button.closest(".animation-card")?.querySelector(".audit-font-heading span")?.replaceChildren(document.createTextNode(animation.playState));
+      }));
+      bodyEl.querySelectorAll("[data-animation-rate]").forEach((select) => select.addEventListener("change", () => {
+        const animation = data[Number(select.dataset.animationRate)];
+        if (animation) animation.updatePlaybackRate(Number(select.value));
+      }));
+      bodyEl.querySelectorAll("[data-asset-preview-index]").forEach((image) => {
+        const asset = data[Number(image.dataset.assetPreviewIndex)];
+        const dimensions = bodyEl.querySelector(`[data-asset-dimensions-index="${image.dataset.assetPreviewIndex}"]`);
+        const displayDimensions = () => {
+          if (image.naturalWidth && image.naturalHeight && asset?.type === "background") dimensions.textContent = `${image.naturalWidth} × ${image.naturalHeight}px${asset.count > 1 ? ` · ${asset.count} uses` : ""}`;
+        };
+        image.addEventListener("load", displayDimensions, { once: true });
+        if (image.complete) displayDimensions();
+      });
     };
 
     const ruleCategory = (property) => {
@@ -127,10 +393,11 @@
       cssBoxObserver = null;
       const canLoadRules = Boolean(el && isPinned);
       const result = canLoadRules ? getMatchedCssRules(el) : { rules: [], inaccessibleStylesheets: 0 };
+      const ruleChanges = canLoadRules ? getRuleChanges(el) : new Map();
       const states = ["hover", "active", "focus", "focus-visible", "focus-within", "checked", "disabled", "enabled", "required", "optional", "valid", "invalid", "read-only", "read-write", "placeholder-shown", "visited", "selected", "target", "link", "any-link", "open"];
       const stateLabel = (state) => state === "active" ? "Pressed" : state.replace(/-([a-z])/g, (_, char) => char.toUpperCase()).replace(/^./, (char) => char.toUpperCase());
       const rulesMarkup = result.rules.length
-        ? result.rules.map((rule) => {
+        ? result.rules.map((rule, ruleIndex) => {
           const categories = Array.from(new Set(rule.declarations.map((declaration) => ruleCategory(declaration.split(":", 1)[0].trim().toLowerCase()))));
           const stateNames = rule.states.length ? rule.states : ["base"];
           const searchText = [rule.selector, ...rule.declarations, rule.inheritedFrom, rule.source, ...rule.conditions, ...rule.states].join(" ").toLowerCase();
@@ -138,11 +405,11 @@
           const effect = rule.declarations.length ? String(rule.effective) : "empty";
           const effectLabel = effect === "true" ? "Effective" : effect === "false" ? "Not affecting" : "Empty rule";
           const metadata = [rule.inheritedFrom ? `Inherited from ${rule.inheritedFrom}` : "Selected element", rule.source, ...rule.conditions].filter(Boolean);
-          return `<article class="matched-rule" data-effective="${effect}" data-category="${categories.join(" ")}" data-states="${stateNames.join(" ")}" data-search="${escapeHtml(searchText)}">
+          return `<article class="matched-rule" data-rule-card-index="${ruleIndex}" data-effective="${effect}" data-category="${categories.join(" ")}" data-states="${stateNames.join(" ")}" data-search="${escapeHtml(searchText)}">
             <div class="matched-rule-header"><code>${escapeHtml(rule.selector)}</code><span class="rule-effect ${effect}">${effectLabel}</span></div>
             <div class="matched-rule-origin" title="${escapeHtml(metadata.join(" · "))}">${escapeHtml(metadata.join(" · "))}</div>
             ${statesMarkup || rule.inactiveState ? `<div class="matched-rule-states">${statesMarkup}${rule.inactiveState ? `<span class="rule-chip inactive">Inactive state</span>` : ""}</div>` : ""}
-            <pre class="matched-code"><code>${highlightCss(matchedRuleSnippet(rule), el)}</code></pre>
+            <pre class="matched-code"><code>${highlightCss(matchedRuleSnippet(rule), el, { editAll: true, ruleIndex })}</code></pre>
           </article>`;
         }).join("")
         : `<div class="source-empty">${canLoadRules ? "No matching rules were found in accessible stylesheets." : "Pin an element to load and filter its matched CSS rules."}</div>`;
@@ -159,6 +426,7 @@
           <div class="matched-result-count" id="matched-result-count"></div>
         </div>
         <div class="matched-rules-note">Effective status is estimated from active matches, importance, specificity, and source order.</div>
+        <div class="css-edit-actions"><button id="act-copy-rule-changes" ${ruleChanges.size ? "" : "disabled"}>Copy Changes</button><button id="act-reset-rule-changes" ${ruleChanges.size ? "" : "disabled"}>Reset</button></div>
         <div class="matched-rules" id="matched-rules">${rulesMarkup}</div>
         ${result.inaccessibleStylesheets ? `<div class="source-empty">${result.inaccessibleStylesheets} stylesheet(s) are inaccessible to this extension.</div>` : ""}` : `<div class="source-empty">${el ? "Pin this element to load its CSS rules and filters." : "Inspect or pin an element first to see its matched CSS rules."}</div>`}
       </div>`;
@@ -234,6 +502,211 @@
         [search, impact, ...stateInputs, ...categoryInputs].forEach((control) => control.addEventListener("input", applyFilters));
         applyFilters();
       }
+
+      const copyRuleChanges = shadow.getElementById("act-copy-rule-changes");
+      const resetRuleChanges = shadow.getElementById("act-reset-rule-changes");
+      const refreshRuleActions = () => {
+        if (!copyRuleChanges || !resetRuleChanges) return;
+        copyRuleChanges.disabled = ruleChanges.size === 0;
+        resetRuleChanges.disabled = ruleChanges.size === 0;
+      };
+      const restoreValue = (style, property, value, priority) => {
+        if (value) style.setProperty(property, value, priority || "");
+        else style.removeProperty(property);
+      };
+      const updateCopyLine = (input, property, value, priority) => {
+        const copyButton = input.closest(".css-line")?.querySelector(".css-line-copy");
+        if (copyButton) copyButton.dataset.copyCssLine = `${property}: ${value}${priority ? " !important" : ""};`;
+      };
+      const updateFallbackChip = (ruleIndex) => {
+        const card = bodyEl.querySelector(`[data-rule-card-index="${ruleIndex}"]`);
+        if (!card) return;
+        const hasFallback = [...ruleChanges.values()].some((edit) => edit.ruleIndex === ruleIndex && edit.fallback);
+        let chip = card.querySelector(".inline-fallback-chip");
+        if (hasFallback && !chip) {
+          chip = document.createElement("span");
+          chip.className = "inline-fallback-chip";
+          chip.textContent = "Inline override";
+          card.querySelector(".matched-rule-header")?.append(chip);
+        } else if (!hasFallback) chip?.remove();
+      };
+      const renderValue = (input, property, value, priority, ruleIndex) => {
+        const line = input.closest(".css-line");
+        line?.querySelector(".css-important")?.remove();
+        const output = document.createElement("span");
+        output.className = "css-value";
+        output.dataset.cssEdit = property;
+        output.dataset.cssRuleIndex = String(ruleIndex);
+        output.title = "Click to edit";
+        output.textContent = value;
+        input.replaceWith(output);
+        if (priority) {
+          const important = document.createElement("span");
+          important.className = "css-important";
+          important.textContent = " !important";
+          output.after(important);
+        } else {
+          line?.querySelector(".css-important")?.remove();
+        }
+        output.addEventListener("click", () => startRuleEdit(output));
+      };
+      const startRuleEdit = (valueEl) => {
+        const property = valueEl.dataset.cssEdit;
+        const ruleIndex = Number(valueEl.dataset.cssRuleIndex);
+        const rule = result.rules[ruleIndex];
+        if (!rule?.style) return;
+        const key = `${ruleIndex}:${property}`;
+        const priorRecord = ruleChanges.get(key);
+        const initialStyle = priorRecord?.fallback ? el.style : rule.style;
+        const initialValue = initialStyle.getPropertyValue(property) || valueEl.textContent.trim();
+        const initialPriority = initialStyle.getPropertyPriority(property);
+        const initialInlineValue = el.style.getPropertyValue(property);
+        const initialInlinePriority = el.style.getPropertyPriority(property);
+        const input = document.createElement("input");
+        const datalist = document.createElement("datalist");
+        const listId = `css-suggestions-${ruleIndex}-${Math.random().toString(36).slice(2)}`;
+        input.type = "text";
+        input.className = "css-editor";
+        input.value = initialValue;
+        input.setAttribute("aria-label", `Edit ${property}`);
+        input.setAttribute("list", listId);
+        datalist.id = listId;
+        getCssValueSuggestions(property).forEach((suggestion) => {
+          const option = document.createElement("option");
+          option.value = suggestion;
+          datalist.append(option);
+        });
+        valueEl.after(datalist);
+        valueEl.replaceWith(input);
+        let record = priorRecord || null;
+        let hadInlineOriginal = false;
+        let inlineOriginalValue = "";
+        let inlineOriginalPriority = "";
+        let finished = false;
+        const applyValue = () => {
+          const value = input.value.trim();
+          const valid = value && (property.startsWith("--") || CSS.supports(property, value));
+          if (!valid) { input.classList.add("invalid"); return false; }
+          input.classList.remove("invalid");
+          if (!record) {
+            record = {
+              selector: rule.selector,
+              ruleIndex,
+              source: rule.source,
+              conditions: rule.conditions.slice(),
+              property,
+              style: rule.style,
+              originalValue: rule.style.getPropertyValue(property),
+              originalPriority: rule.style.getPropertyPriority(property),
+              value,
+              priority: rule.style.getPropertyPriority(property),
+              fallback: false
+            };
+            ruleChanges.set(key, record);
+          }
+          try {
+            if (record.fallback) {
+              el.style.setProperty(property, value, "important");
+            } else {
+              const previousRuleValue = rule.style.getPropertyValue(property);
+              rule.style.setProperty(property, value, record.originalPriority);
+              const updatedRuleValue = rule.style.getPropertyValue(property);
+              if (!updatedRuleValue || (updatedRuleValue === previousRuleValue && value !== previousRuleValue)) {
+                throw new Error("CSS rule is read-only");
+              }
+            }
+          } catch (_) {
+            if (!hadInlineOriginal) {
+              inlineOriginalValue = el.style.getPropertyValue(property);
+              inlineOriginalPriority = el.style.getPropertyPriority(property);
+              hadInlineOriginal = true;
+            }
+            record.fallback = true;
+            record.fallbackOriginalValue ??= inlineOriginalValue;
+            record.fallbackOriginalPriority ??= inlineOriginalPriority;
+            el.style.setProperty(property, value, "important");
+            record.priority = "important";
+          }
+          record.value = record.fallback ? el.style.getPropertyValue(property) : rule.style.getPropertyValue(property);
+          updateFallbackChip(ruleIndex);
+          refreshRuleActions();
+          updateCopyLine(input, property, record.value, record.fallback ? "important" : record.priority);
+          handlers.onStyleChange?.(el);
+          return true;
+        };
+        input.addEventListener("input", applyValue);
+        input.addEventListener("keydown", (event) => {
+          if (event.key === "Enter") { event.preventDefault(); input.blur(); }
+          if (event.key === "Escape") {
+            event.preventDefault();
+            finished = true;
+            if (record) {
+              if (priorRecord) {
+                if (initialStyle === el.style) restoreValue(el.style, property, initialValue, initialPriority);
+                else {
+                  restoreValue(rule.style, property, initialValue, initialPriority);
+                  if (priorRecord.fallback) {
+                    restoreValue(el.style, property, initialInlineValue, initialInlinePriority);
+                    priorRecord.fallback = false;
+                  }
+                }
+                priorRecord.value = initialValue;
+                priorRecord.priority = initialPriority;
+              } else {
+                restoreValue(rule.style, property, record.originalValue, record.originalPriority);
+                if (record.fallback) restoreValue(el.style, property, record.fallbackOriginalValue, record.fallbackOriginalPriority);
+                ruleChanges.delete(key);
+                refreshRuleActions();
+              }
+              updateFallbackChip(ruleIndex);
+              handlers.onStyleChange?.(el);
+            }
+            renderValue(input, property, initialValue, initialPriority, ruleIndex);
+            datalist.remove();
+          }
+        });
+        input.addEventListener("blur", () => {
+          if (finished) return;
+          finished = true;
+          if (input.classList.contains("invalid")) input.value = record?.value || initialValue;
+          const current = ruleChanges.get(key);
+          const finalValue = current?.fallback ? el.style.getPropertyValue(property) : current?.style.getPropertyValue(property);
+          const finalPriority = current?.fallback ? el.style.getPropertyPriority(property) : current?.style.getPropertyPriority(property);
+          renderValue(input, property, finalValue || input.value.trim(), finalPriority, ruleIndex);
+          datalist.remove();
+        }, { once: true });
+        input.focus();
+        input.select();
+      };
+      bodyEl.querySelectorAll(".matched-code [data-css-rule-index]").forEach((valueEl) => {
+        valueEl.addEventListener("click", () => startRuleEdit(valueEl));
+      });
+      copyRuleChanges?.addEventListener("mousedown", (event) => event.preventDefault());
+      resetRuleChanges?.addEventListener("mousedown", (event) => event.preventDefault());
+      copyRuleChanges?.addEventListener("click", () => {
+        const groups = new Map();
+        for (const [key, edit] of ruleChanges) {
+          const groupKey = edit.fallback ? `inline:${key}` : `${edit.conditions.join("|")}:${edit.selector}:${key.split(":")[0]}`;
+          const group = groups.get(groupKey) || { selector: edit.fallback ? getSelector(el) : edit.selector, conditions: edit.fallback ? [] : edit.conditions, fallback: edit.fallback, declarations: [] };
+          group.declarations.push(`  ${edit.property}: ${edit.value}${edit.fallback || edit.priority ? " !important" : ""};`);
+          groups.set(groupKey, group);
+        }
+        const blocks = [...groups.values()].map((group) => {
+          let block = `${group.selector} {\n${group.declarations.join("\n")}\n}`;
+          for (const condition of group.conditions.slice().reverse()) block = `${condition} {\n${block.split("\n").map((line) => `  ${line}`).join("\n")}\n}`;
+          return `${group.fallback ? "/* Inline fallback for selected element */\n" : ""}${block}`;
+        });
+        if (blocks.length) copyText(blocks.join("\n\n"), "CSS changes copied!");
+      });
+      resetRuleChanges?.addEventListener("click", () => {
+        for (const edit of ruleChanges.values()) {
+          try { restoreValue(edit.style, edit.property, edit.originalValue, edit.originalPriority); } catch (_) { /* rule is read-only */ }
+          if (edit.fallback) restoreValue(el.style, edit.property, edit.fallbackOriginalValue, edit.fallbackOriginalPriority);
+        }
+        ruleChanges.clear();
+        handlers.onStyleChange?.(el);
+        renderMatchedCssRules(el, isPinned);
+      });
     };
 
     const showToast = (msg) => {
@@ -337,6 +810,11 @@
     });
 
     const renderInspect = (el, isPinned) => {
+      if (lastInspect.el && el !== lastInspect.el && forcedPseudoStates.size) {
+        forcedPseudoStates.clear();
+        handlers.onForcedStatesChange?.(lastInspect.el, []);
+      }
+      lastInspect = { el, isPinned };
       cssBoxObserver?.disconnect();
       cssBoxObserver = null;
       if (!el) {
@@ -344,13 +822,16 @@
         return;
       }
       if (viewMode === "files") {
-        renderFileTree(el, isPinned);
+        if (fileTreeElement !== el) renderFileTree(el, isPinned);
         return;
       }
       if (viewMode === "rules") {
         renderMatchedCssRules(el, isPinned);
         return;
       }
+      if (viewMode === "states") { renderStateView(el, isPinned); return; }
+      if (viewMode === "changes") { renderChangesView(el, isPinned); return; }
+      if (viewMode.startsWith("audit-")) return;
 
       const r = el.getBoundingClientRect();
       const cs = getComputedStyle(el);
@@ -403,6 +884,20 @@
             <button id="act-file-tree" class="btn-secondary">File Tree</button>
             <button id="act-matched-css" class="btn-secondary">CSS Rules</button>
             ${isPinned ? `<button id="act-unpin" class="btn-secondary">Unpin</button>` : ""}
+          </div>
+          <div class="action-row audit-nav">
+            <button id="act-changes" class="btn-secondary">Changes</button>
+            <button id="act-forced-states" class="btn-secondary">:hov States</button>
+          </div>
+          <div class="action-row audit-nav">
+            <button id="act-audit-colors" class="btn-secondary">Colors</button>
+            <button id="act-audit-fonts" class="btn-secondary">Fonts</button>
+            <button id="act-audit-assets" class="btn-secondary">Assets</button>
+          </div>
+          <div class="action-row audit-nav">
+            <button id="act-audit-accessibility" class="btn-secondary">Accessibility</button>
+            <button id="act-audit-overview" class="btn-secondary">CSS Overview</button>
+            <button id="act-audit-animations" class="btn-secondary">Animations</button>
           </div>
         </div>
 
@@ -547,6 +1042,14 @@
         viewMode = "rules";
         renderMatchedCssRules(el, isPinned);
       });
+      shadow.getElementById("act-changes")?.addEventListener("click", () => { viewMode = "changes"; renderChangesView(el, isPinned); });
+      shadow.getElementById("act-forced-states")?.addEventListener("click", () => { viewMode = "states"; renderStateView(el, isPinned); });
+      [["act-audit-colors", "colors"], ["act-audit-fonts", "fonts"], ["act-audit-assets", "assets"], ["act-audit-accessibility", "accessibility"], ["act-audit-overview", "overview"], ["act-audit-animations", "animations"]].forEach(([id, kind]) => {
+        shadow.getElementById(id)?.addEventListener("click", () => {
+          viewMode = `audit-${kind}`;
+          renderAuditView(kind, el, isPinned);
+        });
+      });
       shadow.getElementById("act-unpin")?.addEventListener("click", () => handlers.onUnpin());
 
       const copyChangesBtn = shadow.getElementById("act-copy-changes");
@@ -684,6 +1187,8 @@
       window.removeEventListener("mouseup", onDragUp, true);
     };
 
-    return { panel, renderInspect, setStatus, showToast, cleanup };
+    store?.get("zenspectFontSize").then((res) => { if (res.zenspectFontSize) panel.style.fontSize = `${res.zenspectFontSize}px`; }).catch(() => {});
+    store?.get("zenspectOverlayOpacity").then((res) => { if (res.zenspectOverlayOpacity) shadow.host.style.setProperty("--box-opacity", res.zenspectOverlayOpacity); }).catch(() => {});
+    return { panel, renderInspect, renderSettings, setStatus, showToast, cleanup };
   };
 })();
