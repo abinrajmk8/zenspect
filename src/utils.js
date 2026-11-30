@@ -4,6 +4,21 @@
   const num = (v) => parseFloat(v) || 0;
   const fmtPx = (n) => (Number.isInteger(n) ? `${n}` : n.toFixed(1).replace(/\.0$/, ""));
 
+  const normalizePinnedOutlineSettings = (settings = {}) => {
+    if (!settings || typeof settings !== "object") settings = {};
+    const thickness = Number(settings.thickness);
+    const opacity = Number(settings.opacity);
+    const color = typeof settings.color === "string" && /^#[\da-f]{6}$/i.test(settings.color)
+      ? settings.color.toLowerCase()
+      : "#ffffff";
+    return {
+      enabled: settings.enabled !== false,
+      color,
+      thickness: Number.isFinite(thickness) ? Math.min(8, Math.max(0.5, thickness)) : 1,
+      opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(0, opacity)) : 92
+    };
+  };
+
   const parseRgb = (str) => {
     const m = str?.match(/[\d.]+/g);
     if (!m) return null;
@@ -542,7 +557,7 @@
         });
         const canEdit = options.editAll || editable.has(property);
         const ruleAttr = options.ruleIndex === undefined ? "" : ` data-css-rule-index="${options.ruleIndex}"`;
-        const editAttr = canEdit ? ` data-css-edit="${escapeHtml(property)}"${ruleAttr} title="Click to edit"` : "";
+        const editAttr = canEdit ? ` data-css-edit="${escapeHtml(property)}"${ruleAttr} role="button" tabindex="0" aria-label="Edit ${escapeHtml(property)}, currently ${escapeHtml(editableValue.trim())}" title="Edit ${escapeHtml(property)}"` : "";
         content = `${escapeHtml(indent)}<span class="css-property">${escapeHtml(property)}</span><span class="css-punctuation">${escapeHtml(separator)}</span><span class="css-value"${editAttr}>${units}</span>${important ? `<span class="css-important"> !important</span>` : ""}${escapeHtml(semicolon)}`;
       }
       return `<span class="css-line"><span class="css-line-content">${content}</span><button class="css-line-copy" data-copy-css-line="${escapeHtml(line.trim())}" title="Copy this CSS line" aria-label="Copy CSS line">⧉</button></span>`;
@@ -862,6 +877,7 @@
   window.__ZenSpect.utils = {
     num,
     fmtPx,
+    normalizePinnedOutlineSettings,
     rgbToHex,
     getContrast,
     getSelector,

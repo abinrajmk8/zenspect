@@ -12,10 +12,12 @@ function createContentHarness(options = {}) {
   let hideCalls = 0;
   let renderInspectCalls = [];
   let statusHistory = [];
+  let toastHistory = [];
   let panelCleanupCalls = 0;
   let hostRemoved = false;
   let observerCallback = null;
   let observerDisconnected = false;
+  let pinnedOutlineSettings = null;
 
   const makeBtn = (id) => {
     const listeners = new Map();
@@ -135,7 +137,7 @@ function createContentHarness(options = {}) {
   const window = {
     innerWidth: 1200,
     innerHeight: 800,
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => ({ matches: options.prefersDark === true }),
     addEventListener(type, fn) {
       if (!winListeners.has(type)) winListeners.set(type, []);
       winListeners.get(type).push(fn);
@@ -155,6 +157,7 @@ function createContentHarness(options = {}) {
     },
     createOverlay: () => ({
       draw: (el, opts) => drawCalls.push({ el, opts }),
+      setPinnedOutline: (settings) => { pinnedOutlineSettings = settings; },
       hide: () => { hideCalls++; }
     }),
     createPanel: (_shadow, handlers) => {
@@ -164,7 +167,7 @@ function createContentHarness(options = {}) {
         renderInspect: (el, isPinned) => renderInspectCalls.push({ el, isPinned }),
         renderSettings: () => {},
         setStatus: (msg) => statusHistory.push(msg),
-        showToast: () => {},
+        showToast: (msg) => toastHistory.push(msg),
         cleanup: () => { panelCleanupCalls++; }
       };
     }
@@ -198,6 +201,8 @@ function createContentHarness(options = {}) {
     context,
     document,
     window,
+    host,
+    panelNode,
     shadowNodes,
     targetEl,
     childEl,
@@ -207,10 +212,12 @@ function createContentHarness(options = {}) {
     drawCalls,
     renderInspectCalls,
     statusHistory,
+    toastHistory,
     get panelHandlers() { return panelHandlers; },
     get hideCalls() { return hideCalls; },
     get panelCleanupCalls() { return panelCleanupCalls; },
     get hostRemoved() { return hostRemoved; },
+    get pinnedOutlineSettings() { return pinnedOutlineSettings; },
     setPointTarget(el) { pointTarget = el; },
     setDynamicTarget(el) { dynamicTarget = el; },
     triggerMutation() { observerCallback?.(); },
@@ -226,6 +233,26 @@ function createContentHarness(options = {}) {
     }
   };
 }
+
+test("theme toggle switches between VS Code Light+ and Dark+", () => {
+  const h = createContentHarness();
+  assert.equal(h.host.dataset.theme, "light");
+
+  h.shadowNodes["btn-theme"].click();
+  assert.equal(h.host.dataset.theme, "black");
+  assert.equal(h.panelNode.dataset.theme, "black");
+  assert.match(h.toastHistory.at(-1), /VS Code Dark\+/);
+
+  h.shadowNodes["btn-theme"].click();
+  assert.equal(h.host.dataset.theme, "light");
+  assert.equal(h.panelNode.dataset.theme, "light");
+  assert.match(h.toastHistory.at(-1), /VS Code Light\+/);
+});
+
+test("initial theme follows the system dark-mode preference", () => {
+  const h = createContentHarness({ prefersDark: true });
+  assert.equal(h.host.dataset.theme, "black");
+});
 
 test("re-injecting content script toggles off and destroys an active inspector", () => {
   const h = createContentHarness();
@@ -277,6 +304,33 @@ test("click-to-pin, descendant pin, outside unpin, and two-stage Escape work end
   assert.equal(h.renderInspectCalls.at(-1).isPinned, false);
   h.dispatchDoc("keydown", { key: "Escape" });
   assert.equal(h.hostRemoved, true);
+});
+
+test("pinned outline setting changes apply immediately to the selected element", () => {
+  const h = createContentHarness();
+  h.setPointTarget(h.targetEl);
+  h.dispatchDoc("click", {
+    target: h.targetEl,
+    clientX: 5,
+    clientY: 5,
+    composedPath: () => [h.targetEl],
+    preventDefault() {},
+    stopPropagation() {}
+  });
+
+  const settings = { enabled: true, color: "#12abef", thickness: 3, opacity: 45 };
+  h.panelHandlers.onPinnedOutlineChange(settings);
+
+  assert.equal(h.pinnedOutlineSettings, settings);
+  assert.equal(h.drawCalls.at(-1).el, h.targetEl);
+  assert.equal(h.drawCalls.at(-1).opts.isPinned, true);
+});
+
+test("restores saved pinned outline settings into the overlay", async () => {
+  const settings = { enabled: false, color: "#12abef", thickness: 3, opacity: 45 };
+  const h = createContentHarness({ storageData: { zenspectPinnedOutline: settings } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.pinnedOutlineSettings, settings);
 });
 
 test("Alt key shows guides when held and clears them on keyup and window blur", () => {

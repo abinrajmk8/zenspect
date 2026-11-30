@@ -13,8 +13,18 @@
   let continuousInspect = false;
   let dockSide = "right";
   const THEMES = ["light", "black"];
-  const THEME_ICONS = { light: "☀", black: "☾" };
-  const THEME_NAMES = { light: "White", black: "Zen Black" };
+  const ICONS = {
+    sun: '<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.4"/><path d="M10 1.8v2M10 16.2v2M1.8 10h2m12.4 0h2M4.2 4.2l1.4 1.4m8.8 8.8 1.4 1.4m0-11.6-1.4 1.4m-8.8 8.8-1.4 1.4"/></svg>',
+    moon: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.8 12.2A7 7 0 0 1 7.8 3.1a7 7 0 1 0 9 9.1Z"/></svg>',
+    gear: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M8 2h4l.6 2.1 1.5.9 2.1-.5 2 3.5-1.5 1.6v1.8l1.5 1.6-2 3.5-2.1-.5-1.5.9L12 19H8l-.6-2.1-1.5-.9-2.1.5-2-3.5 1.5-1.6V9.6L1.8 8l2-3.5 2.1.5 1.5-.9L8 2Z"/><circle cx="10" cy="10.5" r="2.4"/></svg>',
+    pause: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6.5 4.5v11m7-11v11"/></svg>',
+    play: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 4.5 8 5.5-8 5.5z"/></svg>',
+    continuous: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 7.5A6.5 6.5 0 0 0 4.5 6L3 8m0 0V4.5M3 8h3.5M4 12.5A6.5 6.5 0 0 0 15.5 14L17 12m0 0v3.5m0-3.5h-3.5"/></svg>',
+    dock: '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="2.5" y="3" width="15" height="14" rx="2"/><path d="M13 3v14"/></svg>',
+    side: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 6 1.5 8.5 4 11m12-2.5H2m14 2.5 2.5-2.5L16 6"/></svg>',
+    close: '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg>'
+  };
+  const THEME_NAMES = { light: "VS Code Light+", black: "VS Code Dark+" };
   let themeIdx = window.matchMedia?.("(prefers-color-scheme: dark)").matches ? 1 : 0;
 
   const host = document.createElement("div");
@@ -47,19 +57,19 @@
           <span class="stage-badge">v1</span>
         </div>
         <div class="win-btns">
-          <button id="btn-theme" class="icon-btn" title="Switch between White and Zen Black themes">${THEME_ICONS[THEMES[themeIdx]]}</button>
-          <button id="btn-settings" class="icon-btn" title="Settings">⚙</button>
-          <button id="btn-minimize" class="icon-btn" title="Minimize to floating button">−</button>
-          <button id="btn-pause" class="icon-btn" title="Pause inspection to interact with page">⏸</button>
-          <button id="btn-continuous" class="icon-btn" title="Keep inspecting while hovering after pinning" aria-label="Continuous inspection" aria-pressed="false">⟳</button>
-          <button id="btn-dock" class="icon-btn" title="Dock panel to screen edge">▣</button>
-          <button id="btn-side" class="icon-btn" title="Move panel to opposite side">↔</button>
-          <button id="btn-close" class="icon-btn" title="Close (Esc)">✕</button>
+          <button id="btn-theme" class="icon-btn" aria-label="Switch theme" title="Switch between VS Code Light+ and Dark+ themes">${ICONS[themeIdx === 0 ? "moon" : "sun"]}</button>
+          <button id="btn-settings" class="icon-btn" aria-label="Settings" title="Settings">${ICONS.gear}</button>
+          <button id="btn-minimize" class="icon-btn" aria-label="Minimize" title="Minimize to floating button">−</button>
+          <button id="btn-pause" class="icon-btn" aria-label="Pause inspection" title="Pause inspection to interact with page">${ICONS.pause}</button>
+          <button id="btn-continuous" class="icon-btn" title="Keep inspecting while hovering after pinning" aria-label="Continuous inspection" aria-pressed="false">${ICONS.continuous}</button>
+          <button id="btn-dock" class="icon-btn" aria-label="Dock panel" title="Dock panel to screen edge">${ICONS.dock}</button>
+          <button id="btn-side" class="icon-btn" aria-label="Move panel to opposite side" title="Move panel to opposite side">${ICONS.side}</button>
+          <button id="btn-close" class="icon-btn" aria-label="Close ZenSpect" title="Close (Esc)">${ICONS.close}</button>
         </div>
       </div>
       <div id="body"></div>
       <div class="footer">
-        <span id="status-txt">Hover to inspect, click to pin.</span>
+        <span id="status-txt" role="status" aria-live="polite" aria-atomic="true">Hover to inspect, click to pin.</span>
         <a class="repo-link" href="https://github.com/abinrajmk8/zenspect" target="_blank" rel="noreferrer" title="ZenSpect repository on GitHub">abinrajmk8/</a>
       </div>
       <div class="rz rz-w" data-dir="w"></div>
@@ -69,13 +79,17 @@
       <div class="rz rz-se" data-dir="se" title="Drag to resize · double-click to reset"></div>
     </div>
     <button id="mini-toggle" aria-label="Restore ZenSpect" title="Restore ZenSpect"><img class="mini-logo" alt="" /></button>
-    <div id="toast" class="toast"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   `;
 
   const overlay = window.__ZenSpect.createOverlay(shadow);
   const panelCtrl = window.__ZenSpect.createPanel(shadow, {
     onStyleChange: (el) => {
       if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl), showBoxModel: !pinnedEl, showTooltip: !pinnedEl });
+    },
+    onPinnedOutlineChange: (settings) => {
+      overlay.setPinnedOutline(settings);
+      if (pinnedEl?.isConnected && !paused) overlay.draw(pinnedEl, { isPinned: true, showBoxModel: false, showTooltip: false });
     },
     onBoxModelHover: (el, zone) => {
       if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl), highlightZone: zone, showBoxModel: !pinnedEl, showTooltip: !pinnedEl });
@@ -114,6 +128,14 @@
       overlay.draw(el, { isPinned: true, showBoxModel: false, showTooltip: false });
     }
   });
+
+  const restorePinnedOutlineSettings = async () => {
+    try {
+      const saved = await browser.storage.local.get("zenspectPinnedOutline");
+      overlay.setPinnedOutline(saved?.zenspectPinnedOutline);
+    } catch (_) { /* storage may be unavailable in restricted pages */ }
+  };
+  restorePinnedOutlineSettings();
 
   const btnTheme = shadow.getElementById("btn-theme");
   const btnPause = shadow.getElementById("btn-pause");
@@ -239,14 +261,15 @@
     const theme = THEMES[themeIdx];
     host.dataset.theme = theme;
     panelCtrl.panel.dataset.theme = theme;
-    btnTheme.textContent = THEME_ICONS[theme];
+    btnTheme.innerHTML = ICONS[theme === "light" ? "moon" : "sun"];
     panelCtrl.showToast(`Theme: ${THEME_NAMES[theme]}`);
   });
 
   btnPause.addEventListener("click", () => {
     paused = !paused;
     btnPause.classList.toggle("active", paused);
-    btnPause.textContent = paused ? "▶" : "⏸";
+    btnPause.innerHTML = paused ? ICONS.play : ICONS.pause;
+    btnPause.setAttribute("aria-label", paused ? "Resume inspection" : "Pause inspection");
     panelCtrl.setStatus(
       paused
         ? "Paused — interact with page freely."

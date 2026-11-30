@@ -9,6 +9,26 @@ test("formats RGB colors as hex and preserves alpha", () => {
   assert.equal(utils.rgbToHex("rgba(0, 0, 0, 0)"), "transparent");
 });
 
+test("normalizes pinned outline settings, including disabled and bounded values", () => {
+  const { utils } = createPage();
+  const defaults = utils.normalizePinnedOutlineSettings();
+  assert.equal(defaults.enabled, true);
+  assert.equal(defaults.color, "#ffffff");
+  assert.equal(defaults.thickness, 1);
+  assert.equal(defaults.opacity, 92);
+
+  const invalid = utils.normalizePinnedOutlineSettings(null);
+  assert.equal(invalid.color, "#ffffff");
+  assert.equal(invalid.thickness, 1);
+  assert.equal(invalid.opacity, 92);
+
+  const custom = utils.normalizePinnedOutlineSettings({ enabled: false, color: "#12abef", thickness: 20, opacity: -5 });
+  assert.equal(custom.enabled, false);
+  assert.equal(custom.color, "#12abef");
+  assert.equal(custom.thickness, 8);
+  assert.equal(custom.opacity, 0);
+});
+
 test("computes contrast against the nearest opaque ancestor background", () => {
   const parent = createElement("main", { computed: { backgroundColor: "rgb(255, 255, 255)" } });
   const child = parent.append(createElement("p", { computed: { color: "rgb(0, 0, 0)" } }));

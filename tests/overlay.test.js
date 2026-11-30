@@ -38,7 +38,8 @@ function createOverlay() {
     rgbToHex: () => "#000000",
     getSelector: () => "div.card",
     getContrast: () => ({ ratio: "7.00", level: "AAA" }),
-    getTooltipRows: () => [{ key: "color", text: "#000000", full: "#000000", swatch: "" }]
+    getTooltipRows: () => [{ key: "color", text: "#000000", full: "#000000", swatch: "" }],
+    normalizePinnedOutlineSettings: (settings = {}) => ({ enabled: true, color: "#ffffff", thickness: 1, opacity: 92, ...settings })
   };
   const context = {
     window: { innerWidth: 800, innerHeight: 600 },
@@ -55,13 +56,16 @@ function fixtureElement() {
   const child = { getBoundingClientRect: () => ({ top: 130, left: 80, width: 30, height: 20 }) };
   const element = {
     tagName: "DIV", className: "card", id: "", children: [child],
-    parentElement: { getBoundingClientRect: () => ({ top: 50, left: 20, width: 500, height: 400 }) },
+    parentElement: {
+      getBoundingClientRect: () => ({ top: 50, left: 20, width: 500, height: 400 }),
+      computed: { display: "block" }
+    },
     getBoundingClientRect: () => ({ top: 100, left: 50, right: 150, bottom: 150, width: 100, height: 50 }),
     computed: {
       marginTop: "5px", marginRight: "6px", marginBottom: "7px", marginLeft: "8px",
       borderTopWidth: "1px", borderRightWidth: "2px", borderBottomWidth: "3px", borderLeftWidth: "4px",
       paddingTop: "10px", paddingRight: "11px", paddingBottom: "12px", paddingLeft: "13px",
-      display: "flex", gap: "8px", zIndex: "4", opacity: "1", position: "relative", transform: "none", filter: "none", isolation: "auto", contain: "none",
+      display: "flex", gap: "8px", zIndex: "4", opacity: "1", position: "relative", transform: "none", filter: "none", perspective: "none", mixBlendMode: "normal", isolation: "auto", contain: "none",
       color: "rgb(0, 0, 0)", backgroundColor: "rgb(255, 255, 255)", backgroundImage: "none", borderRadius: "0px", boxShadow: "none",
       borderTopColor: "rgb(0, 0, 0)", borderRightColor: "rgb(0, 0, 0)", borderBottomColor: "rgb(0, 0, 0)", borderLeftColor: "rgb(0, 0, 0)",
       borderTopStyle: "solid", borderRightStyle: "solid", borderBottomStyle: "solid", borderLeftStyle: "solid",
@@ -114,6 +118,20 @@ test("pinned draw locks overlays and hide clears all visual layers", () => {
   assert.equal(nodes["measure-guides"].innerHTML, "");
 });
 
+test("customizes the pinned outline and supports hiding it", () => {
+  const { overlay, nodes } = createOverlay();
+  const element = fixtureElement();
+  overlay.setPinnedOutline({ enabled: true, color: "#12abef", thickness: 3, opacity: 45 });
+  overlay.draw(element, { isPinned: true, showBoxModel: false, showTooltip: false });
+  assert.equal(nodes["ov-outline"].style.display, "block");
+  assert.equal(nodes["ov-outline"].style.border, "3px solid #12abef");
+  assert.equal(nodes["ov-outline"].style.opacity, "0.45");
+
+  overlay.setPinnedOutline({ enabled: false, color: "#12abef", thickness: 3, opacity: 45 });
+  overlay.draw(element, { isPinned: true, showBoxModel: false, showTooltip: false });
+  assert.equal(nodes["ov-outline"].style.display, "none");
+});
+
 test("draw(null) hides overlays and clears layout and guides", () => {
   const { overlay, nodes } = createOverlay();
   overlay.draw(fixtureElement(), { showTooltip: true, showGuides: true });
@@ -145,13 +163,15 @@ test("clamps hover pill inside viewport and flips above near the bottom edge", (
   assert.equal(nodes["hover-pill"].style.top, "330px");
 });
 
-test("detects stacking context from ancestor opacity, transform, filter, isolation, contain, and fixed/sticky", () => {
+test("detects stacking context from the inspected element and flex/grid item z-index", () => {
   const checks = [
     { opacity: "0.9" },
     { transform: "translateX(1px)" },
     { filter: "blur(2px)" },
     { isolation: "isolate" },
     { contain: "layout paint" },
+    { mixBlendMode: "multiply" },
+    { perspective: "500px" },
     { position: "fixed" },
     { position: "sticky" }
   ];
@@ -160,10 +180,26 @@ test("detects stacking context from ancestor opacity, transform, filter, isolati
     const el = fixtureElement();
     el.computed.zIndex = "auto";
     el.computed.position = "static";
-    el.parentElement.computed = { ...el.computed, ...override };
+    el.computed = { ...el.computed, ...override };
     overlay.draw(el, { mouseEvent: {}, showBoxModel: false });
     assert.match(nodes["hover-pill"].innerHTML, /auto · stacking context/);
   }
+
+  const { overlay, nodes } = createOverlay();
+  const child = fixtureElement();
+  child.computed.position = "static";
+  child.computed.zIndex = "2";
+  child.parentElement.computed = { display: "flex" };
+  overlay.draw(child, { mouseEvent: {}, showBoxModel: false });
+  assert.match(nodes["hover-pill"].innerHTML, /2 · stacking context/);
+
+  const { overlay: ancestorOverlay, nodes: ancestorNodes } = createOverlay();
+  const nested = fixtureElement();
+  nested.computed.position = "static";
+  nested.computed.zIndex = "auto";
+  nested.parentElement.computed = { display: "block", opacity: "0.8", transform: "translateX(1px)", filter: "blur(2px)", isolation: "isolate", contain: "layout" };
+  ancestorOverlay.draw(nested, { mouseEvent: {}, showBoxModel: false });
+  assert.doesNotMatch(ancestorNodes["hover-pill"].innerHTML, /auto · stacking context/);
 });
 
 test("renders grid child markers and grid layout summary, and skips markers when showBoxModel is false", () => {
