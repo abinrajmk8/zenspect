@@ -57,6 +57,12 @@
     :host([data-locked="true"]) .box-layer { display: none !important; }
     #ov-outline { position: fixed; pointer-events: none; border: 1.5px solid #3b82f6; display: none; }
     #ov-outline.locked { border: 1px solid rgba(255,255,255,.92); box-shadow: 0 0 0 1px rgba(20,24,28,.7); }
+    #measure-guides { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; overflow: visible; pointer-events: none; z-index: 9; }
+    #measure-guides:empty { display: none; }
+    #measure-guides line { stroke: #f43f5e; stroke-width: 1; stroke-dasharray: 3 2; }
+    #measure-guides text { fill: #be123c; font: 11px ui-monospace, monospace; paint-order: stroke; stroke: white; stroke-width: 3px; stroke-linejoin: round; }
+    #layout-overlay { position: fixed; inset: 0; pointer-events: none; z-index: 8; }
+    .layout-item-marker { position: fixed; box-sizing: border-box; border: 1px dashed rgba(124,58,237,.9); background: rgba(124,58,237,.05); color: #6d28d9; font: 10px ui-monospace,monospace; padding: 2px; }
 
     /* DevTools-style hover tooltip: header chip + property card */
     #hover-pill {
@@ -108,6 +114,10 @@
     .tip-v span.txt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
     .tip-sw { width: 12px; height: 12px; border-radius: 3px; flex-shrink: 0; border: 1px solid rgba(255, 255, 255, 0.35); }
     .tip-a11y { margin-top: 4px; padding-top: 9px; border-top: 1px solid rgba(255, 255, 255, 0.1); }
+    .tip-box-model { margin-top: 3px; padding-top: 7px; border-top: 1px solid rgba(255,255,255,.12); display: grid; gap: 3px; }
+    .tip-box-model div { display: flex; justify-content: space-between; gap: 16px; }
+    .tip-box-model span { color: #9aa0a6; }
+    .tip-box-model b { color: #e8eaed; font-weight: 500; }
     .tip-ok { color: #81c995; } .tip-bad { color: #f28b82; }
 
     /* Floating Panel */
