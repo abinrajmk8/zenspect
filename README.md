@@ -5,6 +5,8 @@
 ![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-007acc)
 ![Firefox WebExtension](https://img.shields.io/badge/platform-Firefox%20WebExtension-ff7139)
 
+Enjoying ZenSpect? [Sponsor its development on GitHub](https://github.com/sponsors/abinrajmk8).
+
 ## What you can do
 
 ### Inspect elements
