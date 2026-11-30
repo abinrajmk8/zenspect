@@ -293,6 +293,22 @@ test("Alt key shows guides when held and clears them on keyup and window blur", 
   assert.equal(h.drawCalls.at(-1).opts.showGuides, false);
 });
 
+test("Alt key shows guides immediately for the current hover without pointer movement", () => {
+  const h = createContentHarness();
+  h.setPointTarget(h.targetEl);
+  h.dispatchDoc("mousemove", {
+    clientX: 20,
+    clientY: 20,
+    composedPath: () => [h.targetEl]
+  });
+
+  h.dispatchDoc("keydown", { key: "Alt" });
+
+  assert.equal(h.drawCalls.at(-1).el, h.targetEl);
+  assert.equal(h.drawCalls.at(-1).opts.isPinned, false);
+  assert.equal(h.drawCalls.at(-1).opts.showGuides, true);
+});
+
 test("continuous inspect and pause controls manage hover and overlay visibility", () => {
   const h = createContentHarness();
   h.setPointTarget(h.targetEl);
