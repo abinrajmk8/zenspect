@@ -91,6 +91,84 @@
     return `${tag}${id}${cls}`;
   };
 
+  const getUniqueSelector = (el) => {
+    if (!el?.tagName) return "";
+    if (el.id) {
+      const byId = `#${CSS.escape(el.id)}`;
+      if (document.querySelectorAll(byId).length === 1) return byId;
+    }
+    const parts = [];
+    let current = el;
+    while (current?.nodeType === 1 && current !== document.documentElement) {
+      let part = current.tagName.toLowerCase();
+      if (current.id) {
+        part = `#${CSS.escape(current.id)}`;
+        parts.unshift(part);
+        break;
+      }
+      const siblings = current.parentElement
+        ? [...current.parentElement.children].filter((sibling) => sibling.tagName === current.tagName)
+        : [];
+      if (siblings.length > 1) part += `:nth-of-type(${siblings.indexOf(current) + 1})`;
+      parts.unshift(part);
+      current = current.parentElement;
+    }
+    return parts.join(" > ");
+  };
+
+  const forcePseudoStates = (el, states = []) => {
+    const styleId = "zenspect-forced-states";
+    document.getElementById(styleId)?.remove();
+    document.querySelectorAll("[data-zenspect-force-state]").forEach((node) => node.removeAttribute("data-zenspect-force-state"));
+    if (!el || !states.length) return;
+    const allowed = new Set(["hover", "active", "focus", "focus-visible", "focus-within", "checked", "disabled", "enabled", "required", "valid", "invalid"]);
+    const active = states.filter((state) => allowed.has(state));
+    if (!active.length) return;
+    const marker = (state) => `[data-zenspect-force-state~="${state}"]`;
+    for (const state of active) {
+      let node = el;
+      while (node && node !== document.documentElement) {
+        if (node !== el && !["hover", "active", "focus-within"].includes(state)) break;
+        const current = (node.getAttribute("data-zenspect-force-state") || "").split(/\s+/).filter(Boolean);
+        if (!current.includes(state)) current.push(state);
+        node.setAttribute("data-zenspect-force-state", current.join(" "));
+        if (!["hover", "active", "focus-within"].includes(state)) break;
+        node = node.parentElement;
+      }
+    }
+    const chunks = [];
+    const scan = (rules, conditions = []) => {
+      for (const rule of rules) {
+        if (rule.selectorText && rule.style) {
+          const selector = rule.selectorText.replace(/:(hover|active|focus-visible|focus-within|focus|checked|disabled|enabled|required|valid|invalid)\b/gi, (pseudo) => {
+            const state = pseudo.slice(1).toLowerCase();
+            return active.includes(state) ? marker(state) : pseudo;
+          });
+          if (selector !== rule.selectorText) {
+            let css = `${selector}{${rule.style.cssText}}`;
+            for (const condition of conditions.slice().reverse()) css = `${condition}{${css}}`;
+            chunks.push(css);
+          }
+        }
+        const nested = (() => { try { return rule.cssRules; } catch (_) { return null; } })();
+        if (!nested) continue;
+        const header = (() => { try { return rule.cssText.split("{")[0].trim(); } catch (_) { return ""; } })();
+        const next = header.startsWith("@") ? [...conditions, header] : conditions;
+        try { scan(nested, next); } catch (_) { /* inaccessible nested rules */ }
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      try { scan(sheet.cssRules); } catch (_) { /* skip cross-origin stylesheets */ }
+    }
+    if (chunks.length) {
+      const style = document.createElement("style");
+      style.id = styleId;
+      style.dataset.zenspect = "forced-states";
+      style.textContent = chunks.join("\n");
+      (document.head || document.documentElement).append(style);
+    }
+  };
+
   // Firefox content scripts see DOM nodes through Xray wrappers, which HIDE
   // expando properties the page added (e.g. React's `__reactFiber$xxxx`).
   // `wrappedJSObject` gives the page's real object. Fall back to `el` so the
@@ -255,76 +333,530 @@
     };
   };
 
-  const buildCssSnippet = (el, r, cs) => {
+  const buildCssSnippet = (el, r, cs, modifiedProperties = []) => {
     const selector = getSelector(el);
-    const declarations = new Map();
-    const readRules = (rules) => {
-      for (const rule of rules) {
-        if (rule.cssRules) {
-          try { readRules(rule.cssRules); } catch (_) { /* inaccessible nested rules */ }
-          continue;
+    const backgroundColor = rgbToHex(cs.backgroundColor) === "transparent" ? "" : cs.backgroundColor;
+    const lines = [
+      ["width", cs.width || `${fmtPx(r.width)}px`],
+      ["height", cs.height || `${fmtPx(r.height)}px`],
+      ["padding", cs.padding],
+      ["margin", cs.margin],
+      ["font-family", cs.fontFamily],
+      ["font-size", cs.fontSize],
+      ["font-weight", cs.fontWeight],
+      ["line-height", cs.lineHeight],
+      ["display", cs.display],
+      ["gap", cs.gap],
+      ["color", cs.color],
+      ...(backgroundColor ? [["background-color", backgroundColor]] : []),
+      ...(cs.backgroundImage !== "none" ? [["background-image", cs.backgroundImage]] : []),
+      ["border-radius", cs.borderRadius],
+      ...(cs.boxShadow !== "none" ? [["box-shadow", cs.boxShadow]] : [])
+    ];
+    const included = new Set(lines.map(([property]) => property));
+    for (const property of modifiedProperties) {
+      if (included.has(property)) continue;
+      const value = cs.getPropertyValue(property) || el.style.getPropertyValue(property);
+      if (!value) continue;
+      lines.push([property, value]);
+      included.add(property);
+    }
+    return `${selector} {\n${lines.map(([property, value]) => `  ${property}: ${value};`).join("\n")}\n}`;
+  };
+
+  const splitDeclarations = (cssText) => {
+    const declarations = [];
+    let start = 0, depth = 0, quote = "", escaped = false;
+    for (let i = 0; i < cssText.length; i++) {
+      const char = cssText[i];
+      if (escaped) { escaped = false; continue; }
+      if (char === "\\") { escaped = true; continue; }
+      if (quote) { if (char === quote) quote = ""; continue; }
+      if (char === "'" || char === '"') { quote = char; continue; }
+      if (char === "(" || char === "[" || char === "{") depth++;
+      else if (char === ")" || char === "]" || char === "}") depth = Math.max(0, depth - 1);
+      else if (char === ";" && depth === 0) {
+        const declaration = cssText.slice(start, i).trim();
+        if (declaration) declarations.push(declaration);
+        start = i + 1;
+      }
+    }
+    const last = cssText.slice(start).trim();
+    if (last) declarations.push(last);
+    return declarations;
+  };
+
+  const statePseudos = /:(hover|active|focus-visible|focus-within|focus|visited|checked|disabled|enabled|required|optional|valid|invalid|read-only|read-write|placeholder-shown|target|link|any-link|open)\b/gi;
+  const selectorSpecificity = (selector) => {
+    const ids = (selector.match(/#[\w-]+/g) || []).length;
+    const pseudoElements = (selector.match(/::[\w-]+/g) || []).length;
+    const pseudoClasses = (selector.match(/:(?!:)[\w-]+(?:\([^)]*\))?/g) || []).length;
+    const classes = (selector.match(/\.[\w-]+/g) || []).length;
+    const attributes = (selector.match(/\[[^\]]+\]/g) || []).length;
+    const withoutNonTypes = selector.replace(/#[\w-]+|\.[\w-]+|\[[^\]]+\]|:{1,2}[\w-]+(?:\([^)]*\))?/g, " ");
+    const types = (withoutNonTypes.match(/(?:^|[\s>+~,])([a-z][\w-]*)/gi) || []).length;
+    return [ids, classes + attributes + pseudoClasses, types + pseudoElements];
+  };
+
+  const compareSpecificity = (left, right) => {
+    for (let i = 0; i < left.length; i++) {
+      if (left[i] !== right[i]) return left[i] - right[i];
+    }
+    return 0;
+  };
+
+  const getMatchedCssRules = (el) => {
+    const rules = [];
+    const inaccessibleStylesheets = new Set();
+    const root = safe(() => el.getRootNode(), document);
+    const sheets = new Set([
+      ...Array.from(document.styleSheets),
+      ...safe(() => Array.from(document.adoptedStyleSheets || []), []),
+      ...safe(() => Array.from(root.styleSheets || []), []),
+      ...safe(() => Array.from(root.adoptedStyleSheets || []), [])
+    ]);
+    const readRules = (ruleList, owner, source, conditions = []) => {
+      for (const rule of ruleList) {
+        const constructorName = safe(() => rule.constructor.name, "");
+        const conditionText = safe(() => rule.conditionText, "");
+        if (conditionText && constructorName === "CSSMediaRule") {
+          try { if (!window.matchMedia(conditionText).matches) continue; } catch (_) { /* show unknown conditions */ }
         }
-        if (!rule.selectorText || !rule.style) continue;
-        let matches = false;
-        try { matches = el.matches(rule.selectorText); } catch (_) { /* unsupported selector */ }
-        if (!matches) continue;
-        for (const property of rule.style) {
-          declarations.set(property, rule.style.getPropertyValue(property).trim());
+        if (conditionText && constructorName === "CSSSupportsRule") {
+          try { if (!CSS.supports(conditionText)) continue; } catch (_) { /* show unknown conditions */ }
+        }
+
+        if (rule.selectorText && rule.style) {
+          let matches = false;
+          let inactiveState = false;
+          try { matches = owner.matches(rule.selectorText); } catch (_) { /* unsupported selector */ }
+          if (!matches) {
+            const withoutState = rule.selectorText.replace(statePseudos, "");
+            statePseudos.lastIndex = 0;
+            if (withoutState !== rule.selectorText) {
+              try { matches = owner.matches(withoutState); inactiveState = matches; } catch (_) { /* unsupported selector */ }
+            }
+          }
+          const declarations = splitDeclarations(safe(() => rule.style.cssText, ""));
+          if (matches && declarations.length) {
+            rules.push({
+              selector: rule.selectorText,
+              style: rule.style,
+              declarations,
+              conditions,
+              source,
+              inheritedFrom: owner === el ? "" : getSelector(owner),
+              inactiveState,
+              states: Array.from(new Set(Array.from(rule.selectorText.matchAll(statePseudos), (match) => match[1].toLowerCase()))),
+              active: !inactiveState,
+              specificity: selectorSpecificity(rule.selectorText),
+              effective: false,
+              owner
+            });
+          }
+        }
+
+        const nested = safe(() => rule.cssRules, null);
+        if (nested) {
+          const header = safe(() => rule.cssText.split("{")[0].trim(), "");
+          const nextConditions = header.startsWith("@") ? [...conditions, header] : conditions;
+          try { readRules(nested, owner, source, nextConditions); } catch (_) { /* inaccessible nested rules */ }
         }
       }
     };
-    for (const sheet of document.styleSheets) {
-      try { readRules(sheet.cssRules); } catch (_) { /* cross-origin stylesheet */ }
-    }
-    for (const property of el.style) {
-      declarations.set(property, el.style.getPropertyValue(property).trim());
+
+    for (let owner = el; owner; owner = owner.parentElement) {
+      if (owner === el || owner.style?.length) {
+        rules.push({
+          selector: "element.style",
+          style: owner.style,
+          declarations: splitDeclarations(owner.style.cssText),
+          conditions: [],
+          source: "",
+          inheritedFrom: owner === el ? "" : getSelector(owner),
+          inactiveState: false,
+          states: [],
+          active: true,
+          specificity: [Number.MAX_SAFE_INTEGER, 0, 0],
+          effective: false,
+          owner
+        });
+      }
+      for (const sheet of sheets) {
+        try { readRules(sheet.cssRules, owner, sheet.href || "<style>"); }
+        catch (_) { inaccessibleStylesheets.add(sheet); }
+      }
     }
 
-    const authored = (property, fallback) => declarations.get(property) || fallback;
-    const colorHex = rgbToHex(cs.color);
-    const bgHex = rgbToHex(cs.backgroundColor);
-    const lines = [
-      ["width", authored("width", `${fmtPx(r.width)}px`)],
-      ["height", authored("height", `${fmtPx(r.height)}px`)],
-      ["padding", authored("padding", cs.padding)],
-      ["margin", authored("margin", cs.margin)],
-      ["font-family", authored("font-family", cs.fontFamily)],
-      ["font-size", authored("font-size", cs.fontSize)],
-      ["font-weight", authored("font-weight", cs.fontWeight)],
-      ["line-height", authored("line-height", cs.lineHeight)],
-      ["display", authored("display", cs.display)],
-      ["gap", authored("gap", cs.gap)],
-      ["color", authored("color", colorHex)],
-      ...(bgHex !== "transparent" ? [["background-color", authored("background-color", bgHex)]] : []),
-      ["border-radius", authored("border-radius", cs.borderRadius)],
-      ...(cs.boxShadow !== "none" ? [["box-shadow", authored("box-shadow", cs.boxShadow)]] : [])
-    ].map(([property, value]) => `  ${property}: ${value};`);
-    return `${selector} {\n${lines.join("\n")}\n}`;
+    const owners = new Set(rules.map((rule) => rule.owner));
+    for (const owner of owners) {
+      const winners = new Map();
+      const ownerRules = rules.filter((rule) => rule.owner === owner && rule.active);
+      ownerRules.forEach((rule, sourceOrder) => {
+        for (const text of rule.declarations) {
+          const colon = text.indexOf(":");
+          if (colon < 1) continue;
+          const rawProperty = text.slice(0, colon).trim();
+          const property = rawProperty.startsWith("--") ? rawProperty : rawProperty.toLowerCase();
+          const rawValue = text.slice(colon + 1).trim();
+          const important = /!important\s*$/i.test(rawValue);
+          const previous = winners.get(property);
+          const specificity = compareSpecificity(rule.specificity, previous?.rule.specificity || [0, 0, 0]);
+          const wins = !previous
+            || Number(important) > Number(previous.important)
+            || (important === previous.important && specificity > 0)
+            || (important === previous.important && specificity === 0 && sourceOrder >= previous.sourceOrder);
+          if (wins) winners.set(property, { rule, important, sourceOrder });
+        }
+      });
+      for (const winner of winners.values()) winner.rule.effective = true;
+    }
+    rules.forEach((rule) => { delete rule.owner; delete rule.active; delete rule.specificity; });
+    return { rules, inaccessibleStylesheets: inaccessibleStylesheets.size };
   };
 
   const escapeHtml = (value) => value.replace(/[&<>"']/g, (char) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   })[char]);
 
-  const highlightCss = (snippet, el) => {
+  const highlightCss = (snippet, el, options = {}) => {
     const editable = new Set(["padding", "margin", "font-size", "color", "gap", "border-radius", "display"]);
     const rootFont = num(getComputedStyle(document.documentElement).fontSize) || 16;
     const elementFont = num(getComputedStyle(el).fontSize) || rootFont;
     return snippet.split("\n").map((line) => {
       const match = line.match(/^(\s*)([\w-]+)(:\s*)(.*)(;?)$/);
-      if (!match) return `<span class="css-selector">${escapeHtml(line)}</span>`;
-      const [, indent, property, separator, value, semicolon] = match;
-      const fontSizeBase = property === "font-size" && el.parentElement
-        ? num(getComputedStyle(el.parentElement).fontSize) || elementFont
-        : elementFont;
-      const units = escapeHtml(value).replace(/(-?\d*\.?\d+)(rem|em)\b/g, (token, amount, unit) => {
-        const px = Number(amount) * (unit === "rem" ? rootFont : fontSizeBase);
-        const tooltip = `${token} = ${fmtPx(px)}px`;
-        return `<span class="css-unit" title="${escapeHtml(tooltip)}">${token}</span>`;
-      });
-      const editAttr = editable.has(property) ? ` data-css-edit="${escapeHtml(property)}" title="Click to edit"` : "";
-      return `${escapeHtml(indent)}<span class="css-property">${escapeHtml(property)}</span><span class="css-punctuation">${escapeHtml(separator)}</span><span class="css-value"${editAttr}>${units}</span>${escapeHtml(semicolon)}`;
-    }).join("\n");
+      let content;
+      if (!match) {
+        content = `<span class="css-selector">${escapeHtml(line)}</span>`;
+      } else {
+        const [, indent, property, separator, value, semicolon] = match;
+        const fontSizeBase = property === "font-size" && el.parentElement
+          ? num(getComputedStyle(el.parentElement).fontSize) || elementFont
+          : elementFont;
+        const important = /\s*!important\s*$/i.test(value);
+        const editableValue = important ? value.replace(/\s*!important\s*$/i, "") : value;
+        const units = escapeHtml(editableValue).replace(/(-?\d*\.?\d+)(rem|em)\b/g, (token, amount, unit) => {
+          const px = Number(amount) * (unit === "rem" ? rootFont : fontSizeBase);
+          const tooltip = `${token} = ${fmtPx(px)}px`;
+          return `<span class="css-unit" title="${escapeHtml(tooltip)}">${token}</span>`;
+        });
+        const canEdit = options.editAll || editable.has(property);
+        const ruleAttr = options.ruleIndex === undefined ? "" : ` data-css-rule-index="${options.ruleIndex}"`;
+        const editAttr = canEdit ? ` data-css-edit="${escapeHtml(property)}"${ruleAttr} title="Click to edit"` : "";
+        content = `${escapeHtml(indent)}<span class="css-property">${escapeHtml(property)}</span><span class="css-punctuation">${escapeHtml(separator)}</span><span class="css-value"${editAttr}>${units}</span>${important ? `<span class="css-important"> !important</span>` : ""}${escapeHtml(semicolon)}`;
+      }
+      return `<span class="css-line"><span class="css-line-content">${content}</span><button class="css-line-copy" data-copy-css-line="${escapeHtml(line.trim())}" title="Copy this CSS line" aria-label="Copy CSS line">⧉</button></span>`;
+    }).join("");
+  };
+
+  const getCssValueSuggestions = (property) => {
+    const common = {
+      display: ["block", "inline", "inline-block", "flex", "inline-flex", "grid", "inline-grid", "none"],
+      position: ["static", "relative", "absolute", "fixed", "sticky"],
+      "font-weight": ["normal", "bold", "lighter", "bolder", "100", "200", "300", "400", "500", "600", "700", "800", "900"],
+      "text-align": ["start", "end", "left", "right", "center", "justify"],
+      "flex-direction": ["row", "row-reverse", "column", "column-reverse"],
+      "flex-wrap": ["nowrap", "wrap", "wrap-reverse"],
+      "justify-content": ["normal", "start", "end", "center", "space-between", "space-around", "space-evenly"],
+      "align-items": ["normal", "start", "end", "center", "stretch", "baseline"],
+      overflow: ["visible", "hidden", "clip", "scroll", "auto"],
+      "box-sizing": ["content-box", "border-box"],
+      "background-color": ["transparent", "currentColor", "black", "white", "red", "blue"],
+      color: ["currentColor", "transparent", "black", "white", "red", "blue"],
+      width: ["auto", "100%", "fit-content", "min-content", "max-content", "0", "1rem", "1em"],
+      height: ["auto", "100%", "fit-content", "min-content", "max-content", "0", "1rem", "1em"],
+      gap: ["0", "4px", "8px", "12px", "16px", "1rem"],
+      "border-style": ["none", "solid", "dashed", "dotted", "double"],
+      "text-decoration": ["none", "underline", "overline", "line-through"]
+    };
+    const values = new Set(common[property] || []);
+    const elements = safe(() => Array.from(document.querySelectorAll("body *")), []).slice(0, 3000);
+    for (const element of elements) {
+      try {
+        const value = getComputedStyle(element).getPropertyValue(property).trim();
+        if (value && value !== "initial" && value !== "inherit" && value !== "unset") values.add(value);
+      } catch (_) { /* skip unreadable elements */ }
+    }
+    return [...values].filter((value) => property.startsWith("--") || CSS.supports(property, value)).slice(0, 30);
+  };
+
+  const getPageAudit = (kind) => {
+    const elements = document.body ? [document.body, ...Array.from(document.body.querySelectorAll("*"))] : [];
+    if (kind === "accessibility") {
+      const issues = [];
+      for (const element of elements) {
+        if (element.closest?.("#zenspect-root") || element.hidden || element.getAttribute("aria-hidden") === "true") continue;
+        const rect = safe(() => element.getBoundingClientRect());
+        if (!rect || !rect.width || !rect.height) continue;
+        const tag = element.tagName.toLowerCase();
+        const addIssue = (type, message) => issues.push({ type, message, element, selector: getSelector(element), text: (element.innerText || element.getAttribute("alt") || "").trim().slice(0, 90) });
+        if (tag === "img" && !element.hasAttribute("alt")) addIssue("Missing image text", "Image has no alt attribute.");
+        const interactive = /^(button|a|input|select|textarea|summary)$/.test(tag) || /^(button|link|checkbox|switch|tab)$/.test(element.getAttribute("role") || "");
+        const labelledBy = (element.getAttribute("aria-labelledby") || "").split(/\s+/).map((id) => document.getElementById(id)?.textContent?.trim()).filter(Boolean).join(" ");
+        const labelText = element.labels ? [...element.labels].map((label) => label.innerText?.trim()).filter(Boolean).join(" ") : "";
+        const name = element.getAttribute("aria-label")?.trim() || labelledBy || element.getAttribute("title")?.trim() || labelText || element.getAttribute("placeholder")?.trim() || element.innerText?.trim();
+        if (interactive && !name && !(tag === "input" && ["hidden", "submit", "reset"].includes(element.type))) addIssue("Missing accessible name", "Interactive control has no visible or ARIA label.");
+        if (interactive && Math.min(rect.width, rect.height) < 44) addIssue("Small target", `${Math.round(rect.width)} × ${Math.round(rect.height)} px; recommended target is at least 44 × 44 px.`);
+        const hasText = [...element.childNodes].some((node) => node.nodeType === 3 && node.nodeValue.trim());
+        if (hasText) {
+          const style = safe(() => getComputedStyle(element));
+          if (style) {
+            const contrast = getContrast(style.color, element);
+            const fontWeight = style.fontWeight === "bold" ? 700 : Number(style.fontWeight);
+            const largeText = num(style.fontSize) >= 24 || (num(style.fontSize) >= 18.66 && fontWeight >= 700);
+            const minimum = largeText ? 3 : 4.5;
+            if (Number(contrast.ratio) < minimum) addIssue("Low contrast", `${contrast.ratio}:1 contrast; WCAG AA target is ${minimum}:1.`);
+          }
+        }
+      }
+      return issues.sort((a, b) => a.type.localeCompare(b.type));
+    }
+    if (kind === "overview") {
+      let styleRuleCount = 0;
+      const unusedRules = [];
+      const ineffectiveDeclarations = [];
+      const mediaQueries = new Map();
+      let inaccessibleStylesheets = 0;
+      const scan = (rules, source, conditions = []) => {
+        for (const rule of rules) {
+          if (styleRuleCount >= 3000) return;
+          const inKeyframes = conditions.some((condition) => /^@(?:-webkit-)?keyframes\b/i.test(condition));
+          if (!inKeyframes && rule.selectorText && rule.style) {
+            styleRuleCount++;
+            const dynamic = /:(hover|active|focus|focus-visible|focus-within|checked|disabled|visited|target)\b/i.test(rule.selectorText);
+            const inactive = conditions.some((condition) => {
+              if (condition.startsWith("@media")) {
+                try { return !matchMedia(condition.slice(6).trim()).matches; } catch (_) { return false; }
+              }
+              if (condition.startsWith("@supports")) {
+                try { return !CSS.supports(condition.slice(9).trim()); } catch (_) { return false; }
+              }
+              return false;
+            });
+            let count = 0;
+            if (!dynamic && !inactive) {
+              let matchedElements = [];
+              try { matchedElements = [...document.querySelectorAll(rule.selectorText)].filter((element) => !element.closest?.("#zenspect-root")); count = matchedElements.length; } catch (_) { count = 1; }
+              if (!count) unusedRules.push({ selector: rule.selectorText, declarations: rule.style.length, source });
+              else {
+                const declarations = splitDeclarations(rule.style.cssText).map((declaration) => {
+                  const colon = declaration.indexOf(":");
+                  return colon > 0 ? [declaration.slice(0, colon).trim().toLowerCase(), declaration.slice(colon + 1).replace(/\s*!important\s*$/i, "").trim()] : ["", ""];
+                });
+                for (const element of matchedElements.slice(0, 30)) {
+                  const computed = safe(() => getComputedStyle(element));
+                  if (!computed) continue;
+                  for (const [property, value] of declarations) {
+                    let reason = "";
+                    const parentDisplay = element.parentElement ? safe(() => getComputedStyle(element.parentElement).display, "") : "";
+                    if (/^(width|height|min-width|min-height|max-width|max-height)$/.test(property) && computed.display === "inline" && !/^(img|input|select|textarea|button|iframe|canvas|video|audio|svg)$/.test(element.tagName.toLowerCase())) reason = "Dimension has no effect on a non-replaced inline element.";
+                    else if (/^(flex|flex-grow|flex-shrink|flex-basis)$/.test(property) && !/^(inline-)?flex$/.test(parentDisplay)) reason = "Flex item property is outside a flex container.";
+                    else if (property === "order" && !/^(inline-)?(flex|grid)$/.test(parentDisplay)) reason = "order only affects flex and grid items.";
+                    else if (/^(grid-area|grid-row|grid-column|grid-area|justify-self)$/.test(property) && !/^(inline-)?grid$/.test(parentDisplay)) reason = "Grid item property is outside a grid container.";
+                    else if (/^(gap|row-gap|column-gap)$/.test(property) && !/^(inline-)?(flex|grid)$/.test(computed.display) && computed.columnCount === "auto") reason = "Gap only applies to flex, grid, or multi-column layout.";
+                    else if (/^(top|right|bottom|left|inset(?:-.*)?)$/.test(property) && computed.position === "static") reason = "Inset has no effect while position is static.";
+                    else if (property === "z-index" && computed.position === "static" && !/^(inline-)?(flex|grid)$/.test(parentDisplay)) reason = "z-index generally requires positioning or a flex/grid item.";
+                    else if (property === "vertical-align" && !/^(inline|inline-block|table-cell)$/.test(computed.display)) reason = "vertical-align has no effect on this display type.";
+                    if (reason && !ineffectiveDeclarations.some((item) => item.selector === rule.selectorText && item.property === property && item.element === element)) {
+                      ineffectiveDeclarations.push({ selector: rule.selectorText, property, value, reason, element, source });
+                      if (ineffectiveDeclarations.length >= 250) break;
+                    }
+                  }
+                  if (ineffectiveDeclarations.length >= 250) break;
+                }
+              }
+            }
+          }
+          const condition = (() => { try { return rule.conditionText; } catch (_) { return ""; } })();
+          if (condition && rule.constructor?.name === "CSSMediaRule") {
+            const item = mediaQueries.get(condition) || { condition, count: 0 };
+            item.count++;
+            mediaQueries.set(condition, item);
+          }
+          let nested;
+          try { nested = rule.cssRules; } catch (_) { continue; }
+          if (nested) {
+            const header = (() => { try { return rule.cssText.split("{")[0].trim(); } catch (_) { return ""; } })();
+            const next = header.startsWith("@") ? [...conditions, header] : conditions;
+            try { scan(nested, source, next); } catch (_) { /* ignore unreadable nested rules */ }
+          }
+        }
+      };
+      for (const sheet of document.styleSheets) {
+        try { scan(sheet.cssRules, sheet.href || "<style>"); }
+        catch (_) { inaccessibleStylesheets++; }
+      }
+      return {
+        styleRuleCount,
+        unusedRules: unusedRules.slice(0, 250),
+        ineffectiveDeclarations,
+        mediaQueries: [...mediaQueries.values()].sort((a, b) => b.count - a.count),
+        inaccessibleStylesheets,
+        truncated: styleRuleCount >= 3000
+      };
+    }
+    if (kind === "colors") {
+      const roles = { background: new Map(), text: new Map(), border: new Map() };
+      const add = (role, value) => {
+        const hex = rgbToHex(value);
+        if (!hex || hex === "transparent") return;
+        const entry = roles[role].get(hex) || { value: hex, count: 0 };
+        entry.count++;
+        roles[role].set(hex, entry);
+      };
+      for (const element of elements) {
+        if (element.closest?.("#zenspect-root")) continue;
+        const style = safe(() => getComputedStyle(element));
+        if (!style) continue;
+        add("background", style.backgroundColor);
+        add("text", style.color);
+        const borderColors = new Set();
+        for (const side of ["Top", "Right", "Bottom", "Left"]) {
+          if (num(style[`border${side}Width`]) > 0 && style[`border${side}Style`] !== "none") borderColors.add(style[`border${side}Color`]);
+        }
+        borderColors.forEach((color) => add("border", color));
+      }
+      return Object.fromEntries(Object.entries(roles).map(([role, values]) => [role, [...values.values()].sort((a, b) => b.count - a.count)]));
+    }
+
+    if (kind === "fonts") {
+      const families = new Map();
+      for (const element of elements) {
+        if (element.closest?.("#zenspect-root")) continue;
+        const style = safe(() => getComputedStyle(element));
+        if (!style) continue;
+        const names = [];
+        let current = "", quote = "";
+        for (const char of style.fontFamily) {
+          if ((char === "'" || char === '"') && !quote) { quote = char; current += char; continue; }
+          if (char === quote) { quote = ""; current += char; continue; }
+          if (char === "," && !quote) { names.push(current.trim().replace(/^['"]|['"]$/g, "")); current = ""; }
+          else current += char;
+        }
+        if (current.trim()) names.push(current.trim().replace(/^['"]|['"]$/g, ""));
+        for (const name of new Set(names.filter(Boolean))) {
+          const record = families.get(name) || { name, count: 0, combinations: new Map() };
+          record.count++;
+          const combo = `${style.fontSize} / ${style.lineHeight} · ${style.fontWeight}`;
+          record.combinations.set(combo, (record.combinations.get(combo) || 0) + 1);
+          families.set(name, record);
+        }
+      }
+      return [...families.values()].map((family) => ({
+        ...family,
+        combinations: [...family.combinations].map(([label, count]) => ({ label, count })).sort((a, b) => b.count - a.count)
+      })).sort((a, b) => b.count - a.count);
+    }
+
+    if (kind === "assets") {
+      const images = [...document.images].filter((image) => !image.closest?.("#zenspect-root")).map((image) => ({
+        type: "image", url: image.currentSrc || image.src, width: image.naturalWidth, height: image.naturalHeight,
+        alt: image.alt || "", count: 1
+      }));
+      const backgrounds = new Map();
+      for (const element of elements) {
+        if (element.closest?.("#zenspect-root")) continue;
+        const background = safe(() => getComputedStyle(element).backgroundImage, "none");
+        const urls = background.matchAll(/url\(["']?(.*?)["']?\)/g);
+        for (const match of urls) {
+          let url;
+          try { url = new URL(match[1], document.baseURI).href; } catch (_) { continue; }
+          const asset = backgrounds.get(url) || { type: "background", url, width: 0, height: 0, alt: "", count: 0 };
+          asset.count++;
+          backgrounds.set(url, asset);
+        }
+      }
+      const svgs = [...document.querySelectorAll("svg")].filter((svg) => !svg.closest?.("#zenspect-root")).map((svg) => ({
+        type: "svg", url: "", width: svg.viewBox?.baseVal?.width || Math.round(svg.getBoundingClientRect().width),
+        height: svg.viewBox?.baseVal?.height || Math.round(svg.getBoundingClientRect().height),
+        markup: svg.outerHTML, label: svg.getAttribute("aria-label") || svg.getAttribute("role") || "Inline SVG", count: 1
+      }));
+      return [...images, ...backgrounds.values(), ...svgs];
+    }
+    return [];
+  };
+
+  const sourceContentCache = new Map();
+  const loadSourceFileContent = async (source) => {
+    if (!source?.path) return null;
+    const relative = source.path.replace(/\\/g, "/").replace(/^\/+/, "");
+    const normalize = (value) => {
+      let normalized = String(value || "").replace(/\\/g, "/").replace(/\?.*$/, "");
+      try { normalized = decodeURIComponent(normalized); } catch (_) { /* keep a literal percent in paths */ }
+      return normalized.replace(/^webpack:\/\//, "").replace(/^.*?\/(?:\.\/)?src\//, "src/").replace(/^\.\//, "");
+    };
+    const wanted = normalize(`src/${relative}`);
+    const matchesSource = (candidate) => {
+      const normalized = normalize(candidate);
+      return normalized === wanted || normalized.endsWith(`/${wanted}`) || normalized.endsWith(`/${relative}`);
+    };
+    const readText = async (url) => {
+      try {
+        const parsed = new URL(url, document.baseURI);
+        if (parsed.origin !== location.origin) return null;
+        const response = await fetch(parsed.href, { credentials: "same-origin" });
+        if (!response.ok) return null;
+        const text = await response.text();
+        if (/^\s*<!doctype html|^\s*<html/i.test(text)) return null;
+        return text;
+      } catch (_) { return null; }
+    };
+    const directUrls = [];
+    if (/^https?:\/\//i.test(source.file || "")) directUrls.push(source.file);
+    directUrls.push(new URL(`/src/${relative}`, location.origin).href, new URL(`/lxp/src/${relative}`, location.origin).href);
+    for (const url of directUrls) {
+      const content = await readText(url);
+      if (content) return { content, url };
+    }
+
+    const parseMap = (text) => {
+      try { return JSON.parse(text); } catch (_) { return null; }
+    };
+    const findInMap = (map) => {
+      if (map?.sections) {
+        for (const section of map.sections) {
+          const found = findInMap(section.map);
+          if (found) return found;
+        }
+      }
+      const index = map?.sources?.findIndex(matchesSource) ?? -1;
+      return index >= 0 && map.sourcesContent?.[index] != null ? map.sourcesContent[index] : null;
+    };
+    const decodeBase64 = (encoded) => {
+      const binary = atob(encoded);
+      const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+      return new TextDecoder().decode(bytes);
+    };
+    const scripts = [...document.scripts].filter((script) => {
+      if (!script.src) return true;
+      try { return new URL(script.src, document.baseURI).origin === location.origin; } catch (_) { return false; }
+    }).slice(0, 24);
+    for (const script of scripts) {
+      const scriptUrl = script.src ? new URL(script.src, document.baseURI).href : document.baseURI;
+      const scriptText = script.src ? await readText(scriptUrl) : script.textContent;
+      if (!scriptText) continue;
+      const inlineMaps = scriptText.matchAll(/sourceMappingURL=data:application\/json[^,]*;base64,([A-Za-z0-9+/=]+)/g);
+      for (const match of inlineMaps) {
+        try {
+          const content = findInMap(parseMap(decodeBase64(match[1])));
+          if (content != null) return { content, url: source.file || source.path };
+        } catch (_) { /* try the next available map */ }
+      }
+      const sourceMapRef = scriptText.match(/sourceMappingURL=([^\s*]+)/)?.[1];
+      if (sourceMapRef && !sourceMapRef.startsWith("data:")) {
+        try {
+          const mapText = await readText(new URL(sourceMapRef, scriptUrl).href);
+          const content = mapText && findInMap(parseMap(mapText));
+          if (content != null) return { content, url: source.file || source.path };
+        } catch (_) { /* ignore malformed source map links */ }
+      }
+    }
+    return null;
+  };
+  const getSourceFileContent = (source) => {
+    const cacheKey = `${source?.file || ""}:${source?.path || ""}`;
+    if (!sourceContentCache.has(cacheKey)) sourceContentCache.set(cacheKey, loadSourceFileContent(source).catch(() => null));
+    return sourceContentCache.get(cacheKey);
   };
 
   window.__ZenSpect.utils = {
@@ -333,11 +865,17 @@
     rgbToHex,
     getContrast,
     getSelector,
+    getUniqueSelector,
     getTooltipRows,
+    forcePseudoStates,
     colorsToHex,
     getReactComponent,
     getReactDetails,
     buildCssSnippet,
-    highlightCss
+    getMatchedCssRules,
+    highlightCss,
+    getCssValueSuggestions,
+    getPageAudit,
+    getSourceFileContent
   };
 })();
