@@ -14,12 +14,32 @@
     const measureGuides = shadow.getElementById("measure-guides");
     let pinnedOutline = normalizePinnedOutlineSettings();
 
+    const setMarkup = (target, markup) => {
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      target.replaceChildren(range.createContextualFragment(markup));
+    };
+    const clearGuides = () => measureGuides.replaceChildren();
+    const setGuides = (x, y1, y2, left, midY, right, labelY, verticalLabel, horizontalLabel) => {
+      const line = (x1, yStart, x2, yEnd) => {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", "line");
+        for (const [name, value] of [["x1", x1], ["y1", yStart], ["x2", x2], ["y2", yEnd]]) node.setAttribute(name, String(value));
+        return node;
+      };
+      const text = (tx, ty, value) => {
+        const node = document.createElementNS("http://www.w3.org/2000/svg", "text");
+        node.setAttribute("x", String(tx)); node.setAttribute("y", String(ty)); node.textContent = value;
+        return node;
+      };
+      measureGuides.replaceChildren(line(x, y1, x, y2), text(x + 5, labelY, `${verticalLabel}px`), line(left, midY, right, midY), text((left + right) / 2, midY - 5, `${horizontalLabel}px`));
+    };
+
     const hide = () => {
       [ovMargin, ovBorder, ovPadding, ovContent, ovOutline, hoverPill].forEach(
         (n) => (n.style.display = "none")
       );
       layoutOverlay.replaceChildren();
-      measureGuides.innerHTML = "";
+      clearGuides();
     };
 
     const draw = (el, { mouseEvent = null, isPinned = false, highlightZone = null, showBoxModel = true, showTooltip = null, showGuides = false } = {}) => {
@@ -81,8 +101,8 @@
         const y1 = Math.max(6, Math.min(window.innerHeight - 6, p.top));
         const y2 = Math.max(6, Math.min(window.innerHeight - 6, r.top));
         measureGuides.setAttribute("viewBox", `0 0 ${window.innerWidth} ${window.innerHeight}`);
-        measureGuides.innerHTML = `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}"/><text x="${x + 5}" y="${(y1 + y2) / 2}">${fmtPx(Math.abs(r.top - p.top))}px</text><line x1="${p.left}" y1="${r.top + r.height / 2}" x2="${r.left}" y2="${r.top + r.height / 2}"/><text x="${(p.left + r.left) / 2}" y="${r.top + r.height / 2 - 5}">${fmtPx(Math.abs(r.left - p.left))}px</text>`;
-      } else measureGuides.innerHTML = "";
+        setGuides(x, y1, y2, p.left, r.top + r.height / 2, r.left, (y1 + y2) / 2, fmtPx(Math.abs(r.top - p.top)), fmtPx(Math.abs(r.left - p.left)));
+      } else clearGuides();
 
       [[ovMargin, "margin"], [ovBorder, "border"], [ovPadding, "padding"], [ovContent, "content"]].forEach(([layer, zone]) => {
         layer.style.opacity = showBoxModel && highlightZone && highlightZone !== zone ? "0.16" : "1";
@@ -113,7 +133,7 @@
             <span class="tip-k">${esc(row.key)}</span>
             <span class="tip-v">${row.swatch ? `<i class="tip-sw" style="background:${esc(row.swatch)}"></i>` : ""}<span class="txt" title="${esc(row.full)}">${esc(row.text)}</span></span>
           </div>`).join("");
-        hoverPill.innerHTML = `
+        setMarkup(hoverPill, `
           <div class="tip-head">
             <span class="tip-name"><span class="tip-tag">&lt;${esc(tag)}&gt;</span><span class="tip-cls">${esc(sel)}</span></span>
             <span class="tip-dim">${fmtPx(r.width)}<i>px</i> × ${fmtPx(r.height)}<i>px</i></span>
@@ -131,7 +151,7 @@
               <span class="tip-k">contrast</span>
               <span class="tip-v"><span class="txt ${contrast.level === "Low" ? "tip-bad" : "tip-ok"}">${contrast.ratio} · ${contrast.level}</span></span>
             </div>
-          </div>`;
+          </div>`);
         hoverPill.style.display = "flex";
         hoverPill.classList.remove("above");
         const pw = hoverPill.offsetWidth || 320;

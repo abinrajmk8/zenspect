@@ -1,5 +1,10 @@
 (() => {
   const HOST_ID = "zenspect-root";
+  const setMarkup = (target, markup) => {
+    const range = document.createRange();
+    range.selectNodeContents(target);
+    target.replaceChildren(range.createContextualFragment(markup));
+  };
   if (document.getElementById(HOST_ID)) {
     window.__ZenSpect?.destroy?.();
     return;
@@ -39,7 +44,7 @@
   document.documentElement.appendChild(host);
   const shadow = host.attachShadow({ mode: "open" });
 
-  shadow.innerHTML = `
+  setMarkup(shadow, `
     <style>${window.__ZenSpect.CSS}</style>
     <div id="ov-margin" class="box-layer"></div>
     <div id="ov-border" class="box-layer"></div>
@@ -83,7 +88,7 @@
     </div>
     <button id="mini-toggle" aria-label="Restore ZenSpect" title="Restore ZenSpect"><img class="mini-logo" alt="" /></button>
     <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
-  `;
+  `);
 
   const overlay = window.__ZenSpect.createOverlay(shadow);
   const panelCtrl = window.__ZenSpect.createPanel(shadow, {
@@ -264,14 +269,14 @@
     const theme = THEMES[themeIdx];
     host.dataset.theme = theme;
     panelCtrl.panel.dataset.theme = theme;
-    btnTheme.innerHTML = ICONS[theme === "light" ? "moon" : "sun"];
+    setMarkup(btnTheme, ICONS[theme === "light" ? "moon" : "sun"]);
     panelCtrl.showToast(`Theme: ${THEME_NAMES[theme]}`);
   });
 
   btnPause.addEventListener("click", () => {
     paused = !paused;
     btnPause.classList.toggle("active", paused);
-    btnPause.innerHTML = paused ? ICONS.play : ICONS.pause;
+    setMarkup(btnPause, paused ? ICONS.play : ICONS.pause);
     btnPause.setAttribute("aria-label", paused ? "Resume inspection" : "Pause inspection");
     panelCtrl.setStatus(
       paused

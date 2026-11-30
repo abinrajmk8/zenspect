@@ -19,6 +19,11 @@
     let lastInspect = { el: null, isPinned: false };
     let forcedPseudoStates = new Set();
     const SAVED_OVERRIDES_KEY = "zenspectSavedOverrides";
+    const setMarkup = (target, markup) => {
+      const range = document.createRange();
+      range.selectNodeContents(target);
+      target.replaceChildren(range.createContextualFragment(markup));
+    };
     const renderSettings = async () => {
       viewMode = "settings";
       const store = (typeof browser !== "undefined" && browser.storage && browser.storage.local) || null;
@@ -26,7 +31,7 @@
       const size = Number(settings.zenspectFontSize) || 12.5;
       const opacity = Number(settings.zenspectOverlayOpacity) || 0.08;
       const pinnedOutline = normalizePinnedOutlineSettings(settings.zenspectPinnedOutline);
-      bodyEl.innerHTML = `<div class="settings-view">
+      setMarkup(bodyEl, `<div class="settings-view">
         <div class="file-tree-toolbar"><button id="settings-back" class="btn-secondary">← Inspect</button><span>Settings</span></div>
         <label class="settings-field"><span>Interface font size</span><select id="settings-font-size">
           ${[[11, "Small"], [12.5, "Default"], [14, "Large"], [16, "Extra large"]].map(([value, label]) => `<option value="${value}" ${size === value ? "selected" : ""}>${label}</option>`).join("")}
@@ -41,7 +46,7 @@
         </div>
         <div class="settings-field"><span>Toggle shortcut</span><button id="settings-shortcut" class="btn-secondary">Customize in browser settings</button></div>
         <div class="source-empty">Shortcut: Alt+Shift+Z by default. Change it in Firefox’s extension shortcut settings.</div>
-      </div>`;
+      </div>`);
       bodyEl.querySelector("#settings-back")?.addEventListener("click", () => { viewMode = "inspect"; renderInspect(lastInspect.el, lastInspect.isPinned); });
       bodyEl.querySelector("#settings-font-size")?.addEventListener("change", async (event) => {
         const value = Number(event.target.value);
@@ -176,7 +181,7 @@
         forcedPseudoStates.clear();
         handlers.onForcedStatesChange?.(el, []);
       }
-      bodyEl.innerHTML = `<div class="audit-view"><div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>Force element states</span></div><div class="audit-summary">Emulates common pseudo states by replaying accessible CSS rules. Some browser-native states may not be fully reproducible.</div>${isPinned ? `<div class="forced-state-list">${states.map((state) => `<label><input type="checkbox" value="${state}" ${forcedPseudoStates.has(state) ? "checked" : ""}>:${state}</label>`).join("")}</div><button id="act-clear-states" class="btn-secondary">Clear forced states</button>` : `<div class="source-empty">Pin an element first to preview its pseudo states.</div>`}</div>`;
+      setMarkup(bodyEl, `<div class="audit-view"><div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>Force element states</span></div><div class="audit-summary">Emulates common pseudo states by replaying accessible CSS rules. Some browser-native states may not be fully reproducible.</div>${isPinned ? `<div class="forced-state-list">${states.map((state) => `<label><input type="checkbox" value="${state}" ${forcedPseudoStates.has(state) ? "checked" : ""}>:${state}</label>`).join("")}</div><button id="act-clear-states" class="btn-secondary">Clear forced states</button>` : `<div class="source-empty">Pin an element first to preview its pseudo states.</div>`}</div>`);
       shadow.getElementById("act-back-inspect")?.addEventListener("click", () => { viewMode = "inspect"; renderInspect(el, isPinned); });
       bodyEl.querySelectorAll(".forced-state-list input").forEach((input) => input.addEventListener("change", () => {
         if (input.checked) forcedPseudoStates.add(input.value); else forcedPseudoStates.delete(input.value);
@@ -197,7 +202,7 @@
         ...[...matched.values()].map((edit) => ({ property: edit.property, value: edit.value, source: edit.fallback ? "Inline override" : edit.selector }))
       ];
       const scope = `${location.origin}${location.pathname}`;
-      bodyEl.innerHTML = `<div class="audit-view"><div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>Changes</span></div><div class="audit-summary">Temporary CSS edits for ${escapeHtml(el ? getSelector(el) : "the selected element")}.</div><div class="override-scope">Saved overrides apply to <code>${escapeHtml(scope)}</code> on future visits and stay in this browser.</div>${entries.length ? `<div class="change-list">${entries.map((entry) => `<div class="change-entry"><code>${escapeHtml(entry.property)}: ${escapeHtml(entry.value)};</code><small>${escapeHtml(entry.source)}</small></div>`).join("")}</div><div class="audit-actions"><button id="act-save-overrides" class="btn-primary">Save for this page</button><button id="act-reset-all-changes" class="btn-secondary">Reset changes</button><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>` : `<div class="source-empty">No CSS edits have been made for this element yet.</div><div class="audit-actions"><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>`}</div>`;
+      setMarkup(bodyEl, `<div class="audit-view"><div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>Changes</span></div><div class="audit-summary">Temporary CSS edits for ${escapeHtml(el ? getSelector(el) : "the selected element")}.</div><div class="override-scope">Saved overrides apply to <code>${escapeHtml(scope)}</code> on future visits and stay in this browser.</div>${entries.length ? `<div class="change-list">${entries.map((entry) => `<div class="change-entry"><code>${escapeHtml(entry.property)}: ${escapeHtml(entry.value)};</code><small>${escapeHtml(entry.source)}</small></div>`).join("")}</div><div class="audit-actions"><button id="act-save-overrides" class="btn-primary">Save for this page</button><button id="act-reset-all-changes" class="btn-secondary">Reset changes</button><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>` : `<div class="source-empty">No CSS edits have been made for this element yet.</div><div class="audit-actions"><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>`}</div>`);
       shadow.getElementById("act-back-inspect")?.addEventListener("click", () => { viewMode = "inspect"; renderInspect(el, isPinned); });
       const store = (typeof browser !== "undefined" && browser.storage?.local) || null;
       const selector = el ? getUniqueSelector(el) : "";
@@ -283,7 +288,7 @@
       cssBoxObserver?.disconnect();
       cssBoxObserver = null;
       const details = getReactDetails(el);
-      bodyEl.innerHTML = `
+      setMarkup(bodyEl, `
         <div class="file-tree-view">
           <div class="file-tree-toolbar">
             <button id="act-back-inspect" class="btn-secondary">← Inspect</button>
@@ -293,7 +298,7 @@
           <div id="source-preview" class="source-preview-panel"><div class="source-empty">Choose a file in the tree to preview its source.</div></div>
           ${isPinned ? `<div class="sub-dim">Pinned element</div>` : ""}
         </div>
-      `;
+      `);
       shadow.getElementById("act-back-inspect")?.addEventListener("click", () => {
         viewMode = "inspect";
         renderInspect(el, isPinned);
@@ -303,11 +308,11 @@
       let requestId = 0;
       const showPreview = async (source) => {
         const currentRequest = ++requestId;
-        preview.innerHTML = `<div class="source-empty">Loading ${escapeHtml(source.path)}…</div>`;
+        setMarkup(preview, `<div class="source-empty">Loading ${escapeHtml(source.path)}…</div>`);
         const result = await getSourceFileContent(source);
         if (currentRequest !== requestId) return;
         if (!result) {
-          preview.innerHTML = `<div class="source-empty">Source text is unavailable for ${escapeHtml(source.path)}. The page did not expose this file or an accessible source map.</div>`;
+          setMarkup(preview, `<div class="source-empty">Source text is unavailable for ${escapeHtml(source.path)}. The page did not expose this file or an accessible source map.</div>`);
           return;
         }
         const lines = result.content.split(/\r?\n/);
@@ -317,7 +322,7 @@
           const lineNumber = start + index;
           return `<span class="source-snippet-line${lineNumber === source.line ? " current" : ""}"><span class="source-snippet-number">${lineNumber}</span><code>${escapeHtml(line) || " "}</code></span>`;
         }).join("");
-        preview.innerHTML = `<div class="source-preview-heading"><code>${escapeHtml(source.path)}:${source.line}</code><button class="btn-secondary" id="act-view-full-source">View full file</button></div><pre class="source-snippet">${excerpt}</pre>`;
+        setMarkup(preview, `<div class="source-preview-heading"><code>${escapeHtml(source.path)}:${source.line}</code><button class="btn-secondary" id="act-view-full-source">View full file</button></div><pre class="source-snippet">${excerpt}</pre>`);
         preview.querySelector("#act-view-full-source")?.addEventListener("click", () => {
           const tab = window.open("about:blank", "_blank");
           if (!tab) { showToast("Allow pop-ups to open the source preview."); return; }
@@ -328,9 +333,10 @@
           const sourceTheme = shadow.host.dataset.theme === "black"
             ? { bg: "#1e1e1e", fg: "#d4d4d4", header: "#252526", border: "#3e3e42", muted: "#858585", selection: "#264f78" }
             : { bg: "#ffffff", fg: "#333333", header: "#f3f3f3", border: "#d4d4d4", muted: "#616161", selection: "#add6ff" };
-          tab.document.open();
-          tab.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(source.path)}:${source.line}</title><style>body{margin:0;background:${sourceTheme.bg};color:${sourceTheme.fg};font:13px/1.6 ui-monospace,monospace}header{position:sticky;top:0;padding:10px 16px;background:${sourceTheme.header};border-bottom:1px solid ${sourceTheme.border}}pre{margin:0;padding:12px 0;overflow:auto}.full-source-line{display:flex;min-height:1.6em}.full-source-line>span{width:5em;flex:0 0 5em;padding-right:1em;text-align:right;color:${sourceTheme.muted};user-select:none}.full-source-line code{white-space:pre}.full-source-line.current{background:${sourceTheme.selection};color:${sourceTheme.fg}}#line-${source.line}{scroll-margin-top:52px}</style></head><body><header>${escapeHtml(source.path)} · line ${source.line}</header><pre>${fullLines}</pre><script>location.hash='line-${source.line}'</script></body></html>`);
-          tab.document.close();
+          const sourceDocument = `<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(source.path)}:${source.line}</title><style>body{margin:0;background:${sourceTheme.bg};color:${sourceTheme.fg};font:13px/1.6 ui-monospace,monospace}header{position:sticky;top:0;padding:10px 16px;background:${sourceTheme.header};border-bottom:1px solid ${sourceTheme.border}}pre{margin:0;padding:12px 0;overflow:auto}.full-source-line{display:flex;min-height:1.6em}.full-source-line>span{width:5em;flex:0 0 5em;padding-right:1em;text-align:right;color:${sourceTheme.muted};user-select:none}.full-source-line code{white-space:pre}.full-source-line.current{background:${sourceTheme.selection};color:${sourceTheme.fg}}#line-${source.line}{scroll-margin-top:52px}</style></head><body><header>${escapeHtml(source.path)} · line ${source.line}</header><pre>${fullLines}</pre></body></html>`;
+          const sourceUrl = URL.createObjectURL(new Blob([sourceDocument], { type: "text/html" }));
+          tab.location.replace(`${sourceUrl}#line-${source.line}`);
+          tab.addEventListener("load", () => URL.revokeObjectURL(sourceUrl), { once: true });
         });
       };
       bodyEl.querySelectorAll("[data-source-index]").forEach((button) => button.addEventListener("click", () => {
@@ -372,7 +378,7 @@
         }).join("")}</div>` : `<div class="source-empty">No images, CSS background images, or inline SVG assets found.</div>`;
       }
       const summary = kind === "colors" ? "Colors are counted by element and grouped by use." : kind === "fonts" ? `${data.length} font famil${data.length === 1 ? "y" : "ies"} found.` : kind === "assets" ? `${data.length} asset${data.length === 1 ? "" : "s"} found.` : kind === "accessibility" ? `${data.length} potential accessibility issue${data.length === 1 ? "" : "s"}. These checks are automated hints, not a complete accessibility audit.` : kind === "overview" ? "Static stylesheet overview for the current document." : `${data.length} animation${data.length === 1 ? "" : "s"} detected.`;
-      bodyEl.innerHTML = `<div class="audit-view">${toolbar}<div class="audit-summary">${summary}</div>${markup}</div>`;
+      setMarkup(bodyEl, `<div class="audit-view">${toolbar}<div class="audit-summary">${summary}</div>${markup}</div>`);
       shadow.getElementById("act-back-inspect")?.addEventListener("click", () => {
         viewMode = "inspect";
         renderInspect(el, isPinned);
@@ -467,7 +473,7 @@
         }).join("")
         : `<div class="source-empty">${canLoadRules ? "No matching rules were found in accessible stylesheets." : "Pin an element to load and filter its matched CSS rules."}</div>`;
 
-      bodyEl.innerHTML = `<div class="matched-view">
+      setMarkup(bodyEl, `<div class="matched-view">
         <div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>${el ? escapeHtml(getSelector(el)) : "Matched CSS Rules"}${isPinned ? " · pinned" : ""}</span></div>
         ${canLoadRules ? `<div class="matched-filters">
           <input id="matched-search" type="search" placeholder="Search selectors, properties, values…" aria-label="Search matched CSS rules">
@@ -482,7 +488,7 @@
         <div class="css-edit-actions"><button id="act-copy-rule-changes" ${ruleChanges.size ? "" : "disabled"}>Copy Changes</button><button id="act-reset-rule-changes" ${ruleChanges.size ? "" : "disabled"}>Reset</button></div>
         <div class="matched-rules" id="matched-rules">${rulesMarkup}</div>
         ${result.inaccessibleStylesheets ? `<div class="source-empty">${result.inaccessibleStylesheets} stylesheet(s) are inaccessible to this extension.</div>` : ""}` : `<div class="source-empty">${el ? "Pin this element to load its CSS rules and filters." : "Inspect or pin an element first to see its matched CSS rules."}</div>`}
-      </div>`;
+      </div>`);
 
       shadow.getElementById("act-back-inspect")?.addEventListener("click", () => {
         viewMode = "inspect";
@@ -892,7 +898,7 @@
       cssBoxObserver?.disconnect();
       cssBoxObserver = null;
       if (!el) {
-        bodyEl.innerHTML = `<div class="empty-state">Hover over any element to inspect its styles.<br/>Click an element to pin it.</div>`;
+        setMarkup(bodyEl, `<div class="empty-state">Hover over any element to inspect its styles.<br/>Click an element to pin it.</div>`);
         return;
       }
       if (viewMode === "files") {
@@ -944,7 +950,7 @@
       const displayMarkup = displayOptions.map((value) => `<option value="${value}" ${value === cs.display ? "selected" : ""}>${value}</option>`).join("");
       const boxValue = (property, value) => `<span class="bm-value" data-css-edit="${property}" role="button" tabindex="0" aria-label="Edit ${property}, currently ${value} pixels" title="Edit ${property}">${value}px</span>`;
 
-      bodyEl.innerHTML = `
+      setMarkup(bodyEl, `
         <div>
           <div class="selector-title">${escapeHtml(selector)}</div>
           <div class="sub-dim">
@@ -1060,7 +1066,7 @@
             <label class="new-rule-field">Value<input id="new-css-value" type="text" placeholder="e.g. #1a73e8" autocomplete="off" spellcheck="false"></label>
             <div class="new-rule-actions"><button id="act-add-css-rule" class="btn-secondary">Add rule</button><span id="new-css-error" class="new-rule-error" role="status"></span></div>
           </div>`)}
-      `;
+      `);
 
       const cssBox = bodyEl.querySelector(".code-box");
       if (cssBox && typeof ResizeObserver !== "undefined") {
