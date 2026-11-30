@@ -1,31 +1,73 @@
 # ZenSpect
 
-ZenSpect is a lightweight inspector extension for Zen Browser. Inspect page elements, understand their CSS and layout, and make temporary style edits without leaving the page.
+**Inspect, understand, and tune the page in front of you.** ZenSpect is a lightweight developer-tools extension for [Zen Browser](https://zen-browser.app/). Explore an element's structure, styles, layout, and accessibility without leaving the page.
 
-## Features
+![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-007acc)
+![Firefox WebExtension](https://img.shields.io/badge/platform-Firefox%20WebExtension-ff7139)
 
-- Hover inspection, click to pin, and parent traversal
-- Box model and distance overlays, plus flex and grid item markers
-- Live CSS editing, matched-rule inspection, change history, and saved page overrides
-- React component source discovery and previews when source information is available
-- Accessibility, color, font, asset, stylesheet, and animation audits
-- VS Code Light+ and Dark+ interface themes, following the system preference on startup
-- Pinned outline controls for color, thickness, opacity, and visibility
+## What you can do
 
-## Install for development
+### Inspect elements
 
-1. Open `about:debugging#/runtime/this-firefox` in Zen Browser.
-2. Choose **Load Temporary Add-on...** and select this repository's `manifest.json`.
-3. Open a page and press **Alt+Shift+Z**, or use the ZenSpect toolbar button.
+Hover to inspect an element's selector, dimensions, typography, colors, and box model. Click to pin it, then move through its ancestors with **Parent**. Hold **Alt** to compare spacing with distance guides.
 
-See the [user guide](docs/USER_GUIDE.md) for inspector controls and settings. See the [development and release guide](docs/DEVELOPMENT.md) for tests and packaging.
+### Work with CSS and layout
 
-## Tests
+- Edit supported CSS values live and copy the resulting rule.
+- Review matched rules, filter by property or state, and preview common pseudo states such as `:hover` and `:focus`.
+- Inspect flex and grid children, gaps, stacking contexts, and `z-index` values.
+- Review temporary edits in **Changes**, reset them, or save page-specific overrides in this browser.
 
-Run the test suite with Node.js:
+### Explore components and audit a page
+
+- Trace React render owners and preview source when the page exposes development metadata or source maps.
+- Audit accessibility basics, colors, fonts, assets, stylesheet usage, and Web Animations.
+- Select audit results to locate the relevant element on the page.
+
+### Make the inspector yours
+
+- Choose VS Code **Light+** or **Dark+**; the initial theme follows the system color preference.
+- Dock or move the floating panel, resize it, pause inspection, or minimize it to a movable restore button.
+- Customize a pinned outline's color, thickness, opacity, and visibility.
+
+## Quick use
+
+1. Open ZenSpect with **Alt+Shift+Z** or the browser toolbar button.
+2. Hover an element to inspect it; click to pin it.
+3. Press **Esc** once to unpin, or again to close the inspector.
+4. Use **Pause** when you need to interact with the page while keeping the panel open.
+
+## Availability
+
+ZenSpect does not yet have a public AMO listing or a signed download. Once a release package is available, it will be linked from [GitHub Releases](https://github.com/abinrajmk8/zenspect/releases).
+
+## Privacy and permissions
+
+ZenSpect inspects the active page locally. It does not include analytics or telemetry. React source previews may request source files from the inspected page's own origin when you open a preview. Optional settings and saved CSS overrides are kept in browser extension storage on your device.
+
+The extension requests:
+
+- `activeTab` to inspect the tab you activate it on.
+- `scripting` to add and remove the inspector in that tab.
+- `storage` to keep your settings and optional page overrides.
+
+## Guides
+
+- [User guide](docs/USER_GUIDE.md) — inspection controls, settings, saved overrides, and limitations.
+- [Development and release guide](docs/DEVELOPMENT.md) — tests, packaging, and Mozilla signing.
+
+## Compatibility and limitations
+
+ZenSpect is built as a Manifest V3 Firefox WebExtension for Zen Browser. React source discovery depends on the debug information exposed by the inspected page; production pages may not provide enough data. Accessibility and pseudo-state checks are best-effort diagnostics and do not replace browser DevTools or assistive-technology testing.
+
+## Development
+
+The extension has no build step or runtime dependencies. Run the automated tests with Node.js:
 
 ```sh
 node --test
 ```
 
-ZenSpect has no build step or runtime dependencies.
+## License
+
+This repository does not currently include a license. Contact the maintainer before reusing or redistributing the code.
