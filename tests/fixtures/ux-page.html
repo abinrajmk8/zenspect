@@ -1,0 +1,349 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>ZenSpect User Experience (UX) Suite</title>
+  <style>
+    body { margin: 0; font: 15px/1.4 Arial, sans-serif; color: #111; background: #f8fafc; }
+    #ux-shell { padding: 24px; margin: 16px; border: 1px solid #cbd5e1; background: #fff; }
+    .ux-card { color: rgb(20, 30, 40); background-color: rgb(241, 245, 249); padding: 10px; margin: 8px; border: 2px solid #94a3b8; border-radius: 8px; }
+    .ux-card:hover { background-color: rgb(226, 232, 240); }
+    #ux-grid { display: grid; grid-template-columns: repeat(3, 80px); gap: 8px; margin-top: 16px; }
+    #ux-grid > div { padding: 6px; background: #e2e8f0; text-align: center; }
+    #ux-inline-bad { display: inline; width: 99px; }
+    #ux-bottom-btn { position: fixed; right: 20px; bottom: 14px; width: 130px; height: 48px; }
+  </style>
+</head>
+<body>
+  <main id="ux-shell">
+    <button id="ux-card" class="ux-card" type="button">Inspect UX Card</button>
+    <section id="ux-grid">
+      <div>Item 1</div>
+      <div>Item 2</div>
+      <div>Item 3</div>
+    </section>
+    <span id="ux-inline-bad">Inline width warning</span>
+  </main>
+  <button id="ux-bottom-btn" type="button">Bottom CTA</button>
+  <div id="ux-results" hidden></div>
+
+  <script id="ux-inline-map-script"></script>
+  <script>
+    window.__zenspectStorage = {};
+    window.browser = {
+      runtime: { getURL: (p) => p },
+      storage: {
+        local: {
+          async get(keys) {
+            if (typeof keys === "string") return { [keys]: window.__zenspectStorage[keys] };
+            if (Array.isArray(keys)) return Object.fromEntries(keys.map((k) => [k, window.__zenspectStorage[k]]));
+            return { ...window.__zenspectStorage };
+          },
+          async set(values) { Object.assign(window.__zenspectStorage, values); },
+          async remove(keys) {
+            for (const k of Array.isArray(keys) ? keys : [keys]) delete window.__zenspectStorage[k];
+          }
+        }
+      },
+      commands: { async openShortcutSettings() {} }
+    };
+    Element.prototype.setPointerCapture = () => {};
+    Element.prototype.releasePointerCapture = () => {};
+
+    const sourceText = [
+      "import React from 'react';",
+      "",
+      "export function UxCard({ label }) {",
+      "  return <button className=\"ux-card\">{label}</button>;",
+      "}"
+    ].join("\n");
+    const mapPayload = btoa(JSON.stringify({
+      version: 3,
+      sources: ["webpack:///./src/components/UxCard.tsx"],
+      sourcesContent: [sourceText]
+    }));
+    document.getElementById("ux-inline-map-script").textContent =
+      `//# sourceMappingURL=data:application/json;charset=utf-8;base64,${mapPayload}`;
+
+    const uxCard = document.getElementById("ux-card");
+    uxCard["__reactFiber$ux"] = {
+      type: "button",
+      _debugOwner: {
+        type: { name: "UxCard" },
+        _debugSource: { fileName: "/demo/src/components/UxCard.tsx", lineNumber: 3 },
+        memoizedProps: { variant: "secondary", size: "md" },
+        _debugOwner: null
+      }
+    };
+  </script>
+  <script src="../../src/utils.js"></script>
+  <script src="../../src/styles.js"></script>
+  <script src="../../src/overlay.js"></script>
+  <script src="../../src/panel.js"></script>
+  <script src="../../src/inspector-state.js"></script>
+  <script src="../../src/content.js"></script>
+  <script>
+    (async () => {
+      const results = [];
+      const host = document.getElementById("zenspect-root");
+      const shadow = host.shadowRoot;
+      const panel = shadow.getElementById("panel");
+      const body = shadow.getElementById("body");
+      const status = shadow.getElementById("status-txt");
+      const toast = shadow.getElementById("toast");
+
+      const assert = (cond, msg) => { if (!cond) throw new Error(msg); };
+      const flush = () => Promise.resolve().then(() => Promise.resolve());
+      const click = (id) => {
+        const node = shadow.getElementById(id);
+        if (!node) throw new Error(`Missing #${id}`);
+        node.click();
+        return node;
+      };
+      const hoverPage = (el) => {
+        const rect = el.getBoundingClientRect();
+        const prev = document.elementFromPoint;
+        document.elementFromPoint = () => el;
+        try {
+          document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: rect.left + 4, clientY: rect.top + 4 }));
+        } finally {
+          document.elementFromPoint = prev;
+        }
+      };
+      const pinPage = (el) => {
+        const prev = document.elementFromPoint;
+        document.elementFromPoint = () => el;
+        try { el.click(); } finally { document.elementFromPoint = prev; }
+      };
+      const check = async (title, fn) => {
+        try {
+          await fn();
+          results.push({ title, pass: true });
+        } catch (err) {
+          results.push({ title, pass: false, error: String(err?.message || err) });
+          shadow.getElementById("act-back-inspect")?.click();
+        }
+      };
+
+      const uxCard = document.getElementById("ux-card");
+      const uxGrid = document.getElementById("ux-grid");
+      const bottomBtn = document.getElementById("ux-bottom-btn");
+
+      await check("Empty state shows hover and pin onboarding guidance", () => {
+        const empty = body.querySelector(".empty-state");
+        assert(Boolean(empty) && empty.textContent.includes("Hover") && empty.textContent.includes("Click"), "onboarding empty state missing");
+        assert(status.textContent === "Hover to inspect, click to pin.", `unexpected status: ${status.textContent}`);
+      });
+
+      await check("Theme toggle switches host and panel themes consistently", () => {
+        const initial = host.dataset.theme;
+        click("btn-theme");
+        assert(host.dataset.theme !== initial && panel.dataset.theme === host.dataset.theme, "theme mismatch between host and panel");
+        assert(toast.textContent.startsWith("Theme:"), "theme toast missing");
+        click("btn-theme");
+      });
+
+      await check("Hover pill clamps inside viewport and flips above near bottom", () => {
+        hoverPage(bottomBtn);
+        const pill = shadow.getElementById("hover-pill");
+        const rect = pill.getBoundingClientRect();
+        assert(pill.style.display === "flex", "hover pill not visible");
+        assert(pill.classList.contains("above"), "hover pill did not flip above bottom target");
+        assert(rect.left >= 8 && rect.right <= window.innerWidth - 7, `horizontal overflow: ${rect.left}..${rect.right}`);
+        assert(rect.top >= 8 && rect.bottom <= window.innerHeight - 7, `vertical overflow: ${rect.top}..${rect.bottom}`);
+      });
+
+      await check("Inspector ignores pointer activity on its own panel", () => {
+        pinPage(uxCard);
+        const beforeTitle = body.querySelector(".selector-title")?.textContent;
+        panel.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, composed: true, clientX: 10, clientY: 10 }));
+        shadow.getElementById("btn-theme").dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true }));
+        click("btn-theme"); // restore theme
+        assert(body.querySelector(".selector-title")?.textContent === beforeTitle, "panel interaction changed inspected element");
+        assert(status.textContent.includes("Element pinned"), "panel click unpinned element");
+      });
+
+      await check("Alt key hold reveals distance guides and blur clears them", () => {
+        pinPage(uxCard);
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Alt", bubbles: true }));
+        const guides = shadow.getElementById("measure-guides");
+        assert(guides.innerHTML.includes("<line") && guides.innerHTML.includes("px"), "Alt distance guides not drawn");
+        window.dispatchEvent(new Event("blur"));
+        assert(guides.innerHTML === "", "blur did not clear Alt distance guides");
+      });
+
+      await check("Grid container draws numbered layout child markers", () => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        hoverPage(uxGrid);
+        const markers = shadow.getElementById("layout-overlay").querySelectorAll(".layout-item-marker");
+        assert(markers.length === 3 && markers[0].textContent === "1" && markers[2].textContent === "3", `expected 3 grid markers, got ${markers.length}`);
+        assert(shadow.getElementById("hover-pill").textContent.includes("grid"), "grid layout summary missing in pill");
+      });
+
+      await check("Box model diagram hover outlines matching overlay zone", () => {
+        hoverPage(uxCard);
+        const marginZone = body.querySelector(".bm-margin");
+        marginZone.dispatchEvent(new PointerEvent("pointerover", { bubbles: true }));
+        const marginLayer = shadow.getElementById("ov-margin");
+        assert(marginLayer.style.outlineWidth === "2px" || marginLayer.style.outline.includes("2px"), `margin zone not outlined: ${marginLayer.style.outline}`);
+        assert(shadow.getElementById("ov-padding").style.opacity === "0.16", "non-hovered padding zone not dimmed");
+        marginZone.dispatchEvent(new PointerEvent("pointerout", { bubbles: true }));
+      });
+
+      await check("Collapsible sections persist aria-expanded across selections", () => {
+        pinPage(uxCard);
+        const toggle = body.querySelector('[data-toggle="typography"]');
+        toggle.click();
+        assert(toggle.getAttribute("aria-expanded") === "false", "aria-expanded did not flip to false");
+        pinPage(uxGrid);
+        const afterSwitch = body.querySelector('[data-toggle="typography"]');
+        assert(afterSwitch.closest(".sec").classList.contains("collapsed"), "collapsed state did not persist");
+        afterSwitch.click();
+      });
+
+      await check("ArrowUp and Shift+ArrowUp step numeric CSS values cleanly", () => {
+        pinPage(uxCard);
+        body.querySelector('[data-css-edit="padding"]').click();
+        const input = body.querySelector("input.css-editor");
+        input.value = "10px";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
+        assert(uxCard.style.padding === "11px", `ArrowUp yielded ${uxCard.style.padding}`);
+        input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", shiftKey: true, bubbles: true }));
+        assert(uxCard.style.padding === "21px", `Shift+ArrowUp yielded ${uxCard.style.padding}`);
+        input.value = "invalid-unit";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        assert(input.classList.contains("invalid") && uxCard.style.padding === "21px", "invalid value was not flagged safely");
+        input.blur();
+        click("act-reset-css");
+      });
+
+      await check("Layout editor switches display mode and validates inputs", () => {
+        pinPage(uxCard);
+        const displaySel = shadow.getElementById("layout-display");
+        displaySel.value = "flex";
+        displaySel.dispatchEvent(new Event("change", { bubbles: true }));
+        assert(uxCard.style.display === "flex", "display did not switch to flex");
+        const gapInput = body.querySelector('[data-layout-property="gap"]');
+        assert(Boolean(gapInput), "flex gap input missing");
+        gapInput.value = "16px";
+        gapInput.dispatchEvent(new Event("change", { bubbles: true }));
+        assert(uxCard.style.gap === "16px", "flex gap edit failed");
+        const badGap = body.querySelector('[data-layout-property="gap"]');
+        badGap.value = "invalid-gap";
+        badGap.dispatchEvent(new Event("change", { bubbles: true }));
+        assert(badGap.classList.contains("invalid"), "invalid layout value not marked");
+        click("act-reset-css");
+      });
+
+      await check("Add CSS rule form applies custom properties and validates errors", () => {
+        pinPage(uxCard);
+        shadow.getElementById("new-css-property").value = "123bad";
+        shadow.getElementById("new-css-value").value = "red";
+        click("act-add-css-rule");
+        assert(shadow.getElementById("new-css-error").textContent.includes("valid"), "invalid rule error not displayed");
+        shadow.getElementById("new-css-property").value = "--ux-gap";
+        shadow.getElementById("new-css-value").value = "14px";
+        click("act-add-css-rule");
+        assert(uxCard.style.getPropertyValue("--ux-gap") === "14px", "custom CSS property not applied");
+        assert(!shadow.getElementById("act-copy-changes").disabled, "Copy Changes stayed disabled");
+        click("act-reset-css");
+      });
+
+      await check("Matched CSS Rules filters rules and resets inline edits", () => {
+        pinPage(uxCard);
+        click("act-matched-css");
+        const search = shadow.getElementById("matched-search");
+        search.value = "ux-card";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        assert(body.querySelectorAll("mark.search-hit").length > 0, "search highlights missing");
+        assert(shadow.getElementById("matched-result-count").textContent.includes("of"), "result count missing");
+        search.value = "";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        const editable = body.querySelector('.matched-code [data-css-edit="color"]');
+        assert(Boolean(editable), "matched rule color value not editable");
+        editable.click();
+        const ruleInput = body.querySelector("input.css-editor");
+        ruleInput.value = "rgb(1, 2, 3)";
+        ruleInput.dispatchEvent(new Event("input", { bubbles: true }));
+        ruleInput.blur();
+        assert(!shadow.getElementById("act-reset-rule-changes").disabled, "rule reset button stayed disabled");
+        click("act-reset-rule-changes");
+        assert(shadow.getElementById("act-reset-rule-changes").disabled, "rule changes did not reset");
+        click("act-back-inspect");
+      });
+
+      await check("React File Tree renders call tree, props peek, and preview container", async () => {
+        pinPage(uxCard);
+        click("act-file-tree");
+        await flush();
+        await flush();
+        assert(body.textContent.includes("components/UxCard.tsx"), "source path missing in file tree");
+        assert(body.textContent.includes("secondary") && body.textContent.includes("md"), "props peek missing");
+        assert(Boolean(shadow.getElementById("source-preview")), "source preview container missing");
+        click("act-back-inspect");
+      });
+
+      await check("Panel resize clamps width, persists size, and double-click resets", async () => {
+        const rzW = shadow.querySelector(".rz-w");
+        const startRect = panel.getBoundingClientRect();
+        rzW.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerId: 1, clientX: startRect.left, clientY: startRect.top + 40 }));
+        rzW.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 1, clientX: startRect.left - 80, clientY: startRect.top + 40 }));
+        rzW.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 1, clientX: startRect.left - 80, clientY: startRect.top + 40 }));
+        await flush();
+        const resizedW = parseFloat(panel.style.width);
+        assert(resizedW >= 300 && resizedW <= 720 && resizedW > startRect.width, `unexpected resized width: ${panel.style.width}`);
+        assert(Boolean(window.__zenspectStorage.zenspectSize?.w), "panel size not persisted");
+        shadow.querySelector(".rz-se").dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
+        assert(panel.style.width === "" && toast.textContent === "Panel size reset", "double-click did not reset panel size");
+      });
+
+      await check("Minimized floating button drags without triggering restore", async () => {
+        click("btn-minimize");
+        const mini = shadow.getElementById("mini-toggle");
+        const r = mini.getBoundingClientRect();
+        mini.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerId: 2, clientX: r.left + 10, clientY: r.top + 10 }));
+        mini.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerId: 2, clientX: r.left - 40, clientY: r.top - 40 }));
+        mini.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, pointerId: 2, clientX: r.left - 40, clientY: r.top - 40 }));
+        mini.click();
+        assert(panel.classList.contains("minimized"), "dragged mini-toggle accidentally restored panel");
+        const movedLeft = parseFloat(mini.style.left);
+        assert(movedLeft >= 8 && movedLeft <= window.innerWidth - 56, `mini-toggle out of bounds: ${movedLeft}`);
+        mini.click();
+        assert(!panel.classList.contains("minimized"), "clean click did not restore panel");
+      });
+
+      await check("Audits exclude ZenSpect UI and overview row jumps to element", () => {
+        const a11y = window.__ZenSpect.utils.getPageAudit("accessibility");
+        assert(!a11y.some((issue) => issue.element.closest?.("#zenspect-root")), "accessibility audit leaked inspector UI");
+        click("act-audit-overview");
+        const ineffective = body.querySelector("[data-ineffective-index]");
+        assert(Boolean(ineffective), "ineffective CSS overview item missing");
+        ineffective.click();
+        assert(body.querySelector(".selector-title")?.textContent.includes("ux-inline-bad"), "overview click did not select element");
+      });
+
+      await check("Two-stage Escape unpins first then closes inspector", () => {
+        click("act-unpin");
+        pinPage(uxCard);
+        assert(status.textContent.includes("Element pinned"), "failed to pin element before Escape test");
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        assert(Boolean(document.getElementById("zenspect-root")), "first Escape closed inspector prematurely");
+        assert(status.textContent.includes("Hover to inspect"), "first Escape did not unpin");
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        assert(!document.getElementById("zenspect-root"), "second Escape did not remove host");
+        assert(window.__ZenSpect === undefined, "second Escape did not clean up window.__ZenSpect");
+      });
+
+      const out = document.getElementById("ux-results");
+      out.replaceChildren(...results.map((r) => {
+        const line = document.createElement("div");
+        line.textContent = `${r.pass ? "PASS" : "FAIL"}  ${r.title}${r.error ? ` — ${r.error}` : ""}`;
+        return line;
+      }));
+      out.hidden = false;
+      out.style.cssText = "position:fixed;z-index:2147483647;inset:0;background:#fff;color:#111;padding:14px;font:15px/1.35 monospace;overflow:auto";
+    })();
+  </script>
+</body>
+</html>

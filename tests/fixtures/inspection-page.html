@@ -1,0 +1,350 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>ZenSpect UI behavior fixture</title>
+  <style>
+    body { font: 16px Arial, sans-serif; color: #111; background: #fff; }
+    #fixture-parent { display: flex; gap: 8px; padding: 12px; }
+    #react-target { color: rgb(10, 20, 30); padding: 4px; background-color: rgb(240, 240, 240); }
+    #inline-rule { display: inline; width: 100px; }
+    #missing-image { width: 24px; height: 24px; }
+    @keyframes fixture-pulse { from { opacity: 1; } to { opacity: .7; } }
+  </style>
+</head>
+<body>
+  <main id="fixture-parent">
+    <button id="react-target" type="button" style="animation: fixture-pulse 1s infinite">Save fixture</button>
+    <img id="missing-image" src="data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=">
+    <div id="restore-target" style="padding:2px">Restore fixture</div>
+    <span id="inline-rule">Inline layout audit fixture</span>
+    <svg id="fixture-svg" viewBox="0 0 24 24" aria-label="Fixture mark"><path d="M2 2h20v20H2z"></path></svg>
+  </main>
+  <div id="automation-results" hidden></div>
+  <script>
+    window.__zenspectStorage = {};
+    window.__zenspectStorageCalls = [];
+    window.__zenspectUiErrors = [];
+    window.addEventListener("error", (event) => window.__zenspectUiErrors.push(event.message));
+    window.__zenspectStorage.zenspectSavedOverrides = {
+      [`${location.origin}${location.pathname}`]: [{
+        selector: "#restore-target",
+        styles: { padding: "9px" },
+        originalStyles: { padding: { value: "2px", priority: "" } }
+      }]
+    };
+    window.browser = {
+      runtime: { getURL: (path) => path },
+      storage: { local: {
+        async get(keys) {
+          window.__zenspectStorageCalls.push(`get:${keys}`);
+          if (typeof keys === "string") return { [keys]: window.__zenspectStorage[keys] };
+          if (Array.isArray(keys)) return Object.fromEntries(keys.map((key) => [key, window.__zenspectStorage[key]]));
+          return { ...window.__zenspectStorage };
+        },
+        async set(values) { window.__zenspectStorageCalls.push(`set:${Object.keys(values).join(",")}`); Object.assign(window.__zenspectStorage, values); }
+      } },
+      commands: { async openShortcutSettings() {} }
+    };
+    const target = document.getElementById("react-target");
+    target["__reactFiber$fixture"] = {
+      type: "button",
+      _debugOwner: {
+        type: { name: "SaveButton" },
+        _debugSource: { fileName: "/demo/src/components/SaveButton.jsx", lineNumber: 8 },
+        memoizedProps: { variant: "primary", disabled: false },
+        _debugOwner: null
+      }
+    };
+  </script>
+  <script src="../../src/utils.js"></script>
+  <script src="../../src/styles.js"></script>
+  <script src="../../src/overlay.js"></script>
+  <script src="../../src/panel.js"></script>
+  <script src="../../src/inspector-state.js"></script>
+  <script src="../../src/content.js"></script>
+  <script>
+    (async () => {
+      const results = [];
+      const check = async (title, action) => {
+        try { await action(); results.push({ title, pass: true }); }
+        catch (error) {
+          results.push({ title, pass: false, error: String(error?.message || error) });
+          const back = shadow.getElementById("act-back-inspect");
+          if (back) back.click();
+        }
+      };
+      const flush = () => Promise.resolve().then(() => Promise.resolve());
+      const host = document.getElementById("zenspect-root");
+      const shadow = host.shadowRoot;
+      const panel = shadow.getElementById("panel");
+      const body = shadow.getElementById("body");
+      const status = shadow.getElementById("status-txt");
+      const click = (id) => {
+        const control = shadow.getElementById(id);
+        if (!control) throw new Error(`Missing control #${id}`);
+        control.click();
+        return control;
+      };
+      const assert = (condition, message) => { if (!condition) throw new Error(message); };
+      const target = document.getElementById("react-target");
+      const restoredTarget = document.getElementById("restore-target");
+      const clickPageElement = (element) => {
+        const elementFromPoint = document.elementFromPoint;
+        document.elementFromPoint = () => element;
+        try { element.click(); } finally { document.elementFromPoint = elementFromPoint; }
+      };
+
+      await check("Inspector content loads and shows initial readout", () => {
+        assert(Boolean(host && shadow && panel), "inspector shadow panel was not created");
+        assert(Boolean(shadow.getElementById("btn-close")), "panel controls missing");
+      });
+
+      await check("Saved page overrides restore on page load", async () => {
+        await flush();
+        assert(restoredTarget.style.padding === "9px", "saved style was not restored");
+      });
+
+      await check("Hover renders the selected element readout", () => {
+        const elementFromPoint = document.elementFromPoint;
+        document.elementFromPoint = () => target;
+        document.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, clientX: 60, clientY: 60 }));
+        document.elementFromPoint = elementFromPoint;
+        assert(body.querySelector(".selector-title")?.textContent === "button#react-target", "hover did not select target");
+        assert(shadow.getElementById("hover-pill").style.display === "flex", "hover detail pill was not shown");
+      });
+
+      await check("Click pins a React element and shows component metadata", () => {
+        clickPageElement(target);
+        assert(status.textContent.includes("Element pinned"), "element was not pinned");
+        assert(body.querySelector(".react-pill")?.textContent.includes("SaveButton"), "React component name missing");
+        assert(Boolean(body.querySelector(".specimen-meta")), "typography readout missing");
+      });
+
+      await check("React File Tree shows source path, props, and source preview behavior", async () => {
+        click("act-file-tree");
+        assert(body.textContent.includes("components/SaveButton.jsx"), "React source path missing");
+        assert(body.textContent.includes("primary"), "React props peek missing");
+        assert(Boolean(body.querySelector("[data-copy-source]")), "source path copy control missing");
+        assert(Boolean(body.querySelector(".source-preview-trigger")), "source preview control missing");
+        body.querySelector(".source-preview-trigger").click();
+        await flush();
+        await flush();
+        assert(body.querySelector("#source-preview").textContent.includes("Source text is unavailable"), "source preview fallback did not render");
+        click("act-back-inspect");
+      });
+
+      await check("Parent traversal selects the containing element", () => {
+        click("act-parent");
+        assert(status.textContent.includes("Pinned parent"), "parent was not selected");
+        assert(body.querySelector(".selector-title")?.textContent.includes("main#fixture-parent"), "parent readout missing");
+        click("act-unpin");
+      });
+
+      await check("Escape unpins the selected element", () => {
+        clickPageElement(target);
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        assert(status.textContent.includes("Hover to inspect"), "Escape did not unpin");
+      });
+
+      await check("Pause control suspends and resumes inspection", () => {
+        const pause = click("btn-pause");
+        assert(pause.classList.contains("active") && status.textContent.includes("Paused"), "pause did not activate");
+        click("btn-pause");
+        assert(!pause.classList.contains("active") && status.textContent.includes("Hover to inspect"), "pause did not resume");
+      });
+
+      await check("Continuous inspect control toggles its accessibility state", () => {
+        const control = click("btn-continuous");
+        assert(control.getAttribute("aria-pressed") === "true", "continuous inspect did not turn on");
+        click("btn-continuous");
+        assert(control.getAttribute("aria-pressed") === "false", "continuous inspect did not turn off");
+      });
+
+      await check("Theme button changes the host theme", () => {
+        const before = host.dataset.theme;
+        click("btn-theme");
+        assert(host.dataset.theme !== before && host.dataset.theme === panel.dataset.theme, "theme was not applied to host and panel");
+        click("btn-theme");
+      });
+
+      await check("Dock and side buttons update panel layout state", () => {
+        click("btn-dock");
+        assert(panel.classList.contains("docked"), "dock did not activate");
+        click("btn-side");
+        assert(panel.classList.contains("left"), "side switch did not move panel left");
+        click("btn-dock");
+        click("btn-side");
+      });
+
+      await check("Dragging the panel header moves the floating panel", () => {
+        const before = panel.getBoundingClientRect();
+        const topbar = shadow.getElementById("topbar");
+        topbar.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, clientX: before.left + 20, clientY: before.top + 10 }));
+        window.dispatchEvent(new MouseEvent("mousemove", { clientX: before.left - 20, clientY: before.top + 35 }));
+        window.dispatchEvent(new MouseEvent("mouseup"));
+        assert(panel.style.left === `${before.left - 40}px`, `drag left position was ${panel.style.left}`);
+        assert(panel.style.top === `${before.top + 25}px`, `drag top position was ${panel.style.top}`);
+      });
+
+      await check("Minimize and floating restore button work", () => {
+        click("btn-minimize");
+        const restore = shadow.getElementById("mini-toggle");
+        assert(panel.classList.contains("minimized") && restore.style.display === "grid", "minimize did not show restore control");
+        restore.click();
+        assert(!panel.classList.contains("minimized") && restore.style.display === "none", "restore click did not reopen panel");
+      });
+
+      await check("Settings controls update and persist font size and overlay opacity", async () => {
+        click("btn-settings");
+        await flush();
+        const font = body.querySelector("#settings-font-size");
+        const opacity = body.querySelector("#settings-opacity");
+        assert(Boolean(font && opacity), "settings controls missing");
+        font.value = "14";
+        font.dispatchEvent(new Event("change", { bubbles: true }));
+        opacity.value = "0.12";
+        opacity.dispatchEvent(new Event("input", { bubbles: true }));
+        await flush();
+        assert(panel.style.fontSize === "14px", "font size not applied");
+        assert(window.__zenspectStorage.zenspectFontSize === 14, "font size not stored");
+        assert(window.__zenspectStorage.zenspectOverlayOpacity === 0.12, "overlay opacity not stored");
+        click("settings-back");
+      });
+
+      await check("Forced pseudo-state control marks and clears the selected element", () => {
+        clickPageElement(target);
+        click("act-forced-states");
+        const hover = body.querySelector('.forced-state-list input[value="hover"]');
+        assert(Boolean(hover), "hover state checkbox missing");
+        hover.click();
+        assert(target.getAttribute("data-zenspect-force-state")?.includes("hover"), "forced hover state not applied");
+        click("act-clear-states");
+        assert(!target.hasAttribute("data-zenspect-force-state"), "forced state did not clear");
+        click("act-back-inspect");
+      });
+
+      await check("Colors, fonts, assets, accessibility, and CSS overview views open", () => {
+        for (const [buttonId, heading] of [["act-audit-colors", "Colors"], ["act-audit-fonts", "Fonts"], ["act-audit-assets", "Assets"], ["act-audit-accessibility", "Accessibility"], ["act-audit-overview", "CSS overview"]]) {
+          click(buttonId);
+          assert(body.textContent.includes(heading), `${heading} audit view did not open`);
+          if (buttonId === "act-audit-colors") {
+            const color = body.querySelector("[data-audit-copy]");
+            color.click();
+            assert(shadow.getElementById("toast").textContent === `${color.dataset.auditCopy} copied!`, "color copy did not work");
+          }
+          if (buttonId === "act-audit-assets") {
+            body.querySelector("[data-copy-audit-url]")?.click();
+            assert(shadow.getElementById("toast").textContent === "Asset URL copied!", "asset URL copy did not work");
+            body.querySelector("[data-copy-svg-index]")?.click();
+            assert(shadow.getElementById("toast").textContent === "SVG markup copied!", "SVG copy did not work");
+          }
+          click("act-back-inspect");
+        }
+      });
+
+      await check("Accessibility audit issue click selects and inspects the affected element", () => {
+        click("act-audit-accessibility");
+        const issue = body.querySelector("[data-audit-index]");
+        assert(Boolean(issue), "no accessibility issue row rendered");
+        issue.click();
+        assert(status.textContent.includes("Audit element selected"), "audit issue did not select its element");
+        assert(Boolean(body.querySelector(".selector-title")), "selected issue readout missing");
+      });
+
+      await check("Copy CSS button reports completion", () => {
+        clickPageElement(target);
+        click("act-copy-css");
+        assert(shadow.getElementById("toast").textContent === "CSS copied!", "copy CSS did not report completion");
+      });
+
+      await check("CSS editor applies changes and reset restores the original value", () => {
+        clickPageElement(target);
+        const value = body.querySelector('[data-css-edit="padding"]');
+        assert(Boolean(value), "editable padding control missing");
+        value.click();
+        const input = body.querySelector("input.css-editor");
+        assert(Boolean(input), "click did not open CSS editor");
+        input.value = "12px";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        assert(target.style.padding === "12px", "CSS edit was not applied");
+        click("act-reset-css");
+        assert(!target.style.padding, "CSS reset did not restore the original value");
+      });
+
+      await check("Changes view saves a page-scoped CSS override", async () => {
+        clickPageElement(target);
+        const value = body.querySelector('[data-css-edit="padding"]');
+        value.click();
+        const input = body.querySelector("input.css-editor");
+        input.value = "12px";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        click("act-changes");
+        assert(body.textContent.includes("Temporary CSS edits"), "changes view did not open");
+        const saveButton = shadow.getElementById("act-save-overrides");
+        let saveClickObserved = false;
+        saveButton.addEventListener("click", () => { saveClickObserved = true; }, { once: true });
+        click("act-save-overrides");
+        await flush();
+        await flush();
+        const key = "zenspectSavedOverrides";
+        const storedRules = window.__zenspectStorage[key]?.[`${location.origin}${location.pathname}`] || [];
+        const toast = shadow.getElementById("toast").textContent;
+        assert(saveClickObserved && storedRules.some((entry) => entry.selector === "#react-target"), `page override not saved for ${location.origin}${location.pathname}; click=${saveClickObserved}; toast=${toast}; errors=${window.__zenspectUiErrors.slice(-2).join("|")}; storage=${JSON.stringify(window.__zenspectStorage)}; calls=${window.__zenspectStorageCalls.join("|")}`);
+        click("act-back-inspect");
+      });
+
+      await check("Changes view removes a saved page override", async () => {
+        clickPageElement(document.getElementById("restore-target"));
+        click("act-changes");
+        click("act-remove-saved-overrides");
+        await flush();
+        const storedRules = window.__zenspectStorage.zenspectSavedOverrides?.[`${location.origin}${location.pathname}`] || [];
+        assert(!storedRules.some((entry) => entry.selector === "#restore-target"), `saved override was not removed; errors=${window.__zenspectUiErrors.slice(-2).join("|")}`);
+        click("act-back-inspect");
+      });
+
+      await check("Animation controls pause, resume, reverse, and change playback rate", () => {
+        const animation = {
+          playState: "running", playbackRate: 1,
+          effect: { target, getComputedTiming: () => ({ duration: 1000 }) },
+          pause() { this.playState = "paused"; },
+          play() { this.playState = "running"; },
+          reverse() { this.playbackRate *= -1; this.playState = "running"; },
+          updatePlaybackRate(rate) { this.playbackRate = rate; }
+        };
+        document.getAnimations = () => [animation];
+        click("act-audit-animations");
+        const toggle = body.querySelector('[data-animation-action="toggle"]');
+        assert(Boolean(toggle), "animation controls missing");
+        toggle.click();
+        assert(animation.playState === "paused", "animation pause failed");
+        toggle.click();
+        assert(animation.playState === "running", "animation resume failed");
+        const rate = body.querySelector("[data-animation-rate]");
+        rate.value = "2";
+        rate.dispatchEvent(new Event("change", { bubbles: true }));
+        assert(animation.playbackRate === 2, "animation playback rate did not update");
+        body.querySelector('[data-animation-action="reverse"]').click();
+        assert(animation.playbackRate === -2, "animation reverse did not change direction");
+        click("act-back-inspect");
+      });
+
+      await check("Close button removes the inspector and tears down its host", () => {
+        click("btn-close");
+        assert(!document.getElementById("zenspect-root"), "inspector host remains after close");
+      });
+
+      const resultNode = document.getElementById("automation-results");
+      resultNode.replaceChildren(...results.map((result) => {
+        const line = document.createElement("div");
+        line.textContent = `${result.pass ? "PASS" : "FAIL"}  ${result.title}${result.error ? ` — ${result.error}` : ""}`;
+        return line;
+      }));
+      resultNode.hidden = false;
+      resultNode.style.cssText = "position:fixed;z-index:2147483647;inset:0;background:#fff;color:#111;padding:16px;font:18px/1.45 monospace;overflow:auto";
+      document.title = "ZENSPECT_RESULT:" + btoa(unescape(encodeURIComponent(JSON.stringify(results))));
+    })();
+  </script>
+</body>
+</html>
