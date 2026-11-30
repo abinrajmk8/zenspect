@@ -946,7 +946,7 @@
 
       bodyEl.innerHTML = `
         <div>
-          <div class="selector-title">${selector}</div>
+          <div class="selector-title">${escapeHtml(selector)}</div>
           <div class="sub-dim">
             <span>${fmtPx(r.width)} × ${fmtPx(r.height)} px</span>
             ${isPinned ? `<span class="pin-chip">Pinned</span>` : ""}
