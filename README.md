@@ -19,12 +19,12 @@ Clean, open-source CSS, box-model & React component inspector for **Zen Browser*
 4. Press **`Alt + Shift + S`** (or click the ZenSpect toolbar icon) on any tab.
 
 ## Stage 3 Features
+- **Editable matched CSS rules** with live updates, value suggestions, change history, and reset controls.
+- **React source previews** with same-origin/source-map loading and full-file views when source is available.
 - **Page-wide Colors, Fonts, and Assets audits**, including copying asset URLs and inline SVG markup.
 
-## Stage 4 Features
-- **Alt-hover distance guides** for spacing between an element and its parent.
-- **Flex/Grid item overlays** with child indexes, computed gap, and layout properties in the inspector.
-- **Z-index and stacking-context readout** in the hover details.
+## Roadmap
+- **Stage 4**: `Alt`-hover **Distance & Alignment Guides**, Flex/Grid visualizers, and Z-index / stacking context inspection.
 
 ## DevTools-Inspired Tools
 - **Accessibility audit** for low-contrast text, missing image alt text or control names, and small interactive targets; results highlight and select the affected element.

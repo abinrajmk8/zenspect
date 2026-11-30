@@ -36,8 +36,6 @@
     <div id="ov-padding" class="box-layer"></div>
     <div id="ov-content" class="box-layer"></div>
     <div id="ov-outline"></div>
-    <svg id="measure-guides" aria-hidden="true"></svg>
-    <div id="layout-overlay" aria-hidden="true"></div>
     <div id="hover-pill"></div>
 
     <div id="panel" data-theme="${THEMES[themeIdx]}">
@@ -149,7 +147,7 @@
     }
     hoveredEl = el;
     activeEl = el;
-      overlay.draw(el, { mouseEvent: e, isPinned: false, showGuides: altHeld });
+    overlay.draw(el, { mouseEvent: e, isPinned: false });
     panelCtrl.renderInspect(el, false);
   };
 
@@ -179,7 +177,7 @@
       window.__ZenSpect.utils.forcePseudoStates(null, []);
       pinnedEl = null;
       activeEl = hoveredEl = hit;
-      overlay.draw(hit, { mouseEvent: e, isPinned: false, showBoxModel: true, showTooltip: true, showGuides: altHeld });
+      overlay.draw(hit, { mouseEvent: e, isPinned: false, showBoxModel: true, showTooltip: true });
       panelCtrl.renderInspect(hit, false);
       panelCtrl.setStatus("Hover to inspect, click to pin.");
       return;
@@ -198,7 +196,7 @@
   const onKeyDown = (e) => {
     if (e.key === "Alt" && !altHeld) {
       altHeld = true;
-      if (pinnedEl && activeEl && !paused) overlay.draw(activeEl, { isPinned: true, showBoxModel: false, showTooltip: false, showGuides: true });
+      if (pinnedEl && activeEl && !paused) overlay.draw(activeEl, { isPinned: true, showBoxModel: true });
     }
     if (e.key === "Escape") {
       if (pinnedEl) {
@@ -216,7 +214,7 @@
   const onKeyUp = (e) => {
     if (e.key !== "Alt" || !altHeld) return;
     altHeld = false;
-    if (activeEl && !paused) overlay.draw(activeEl, { isPinned: Boolean(pinnedEl), showBoxModel: !pinnedEl, showTooltip: !pinnedEl, showGuides: altHeld });
+    if (activeEl && !paused) overlay.draw(activeEl, { isPinned: Boolean(pinnedEl), showBoxModel: !pinnedEl });
   };
 
   const onWindowBlur = () => {
