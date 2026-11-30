@@ -10,13 +10,18 @@
     const ovContent = shadow.getElementById("ov-content");
     const ovOutline = shadow.getElementById("ov-outline");
     const hoverPill = shadow.getElementById("hover-pill");
+    const layoutOverlay = shadow.getElementById("layout-overlay");
+    const measureGuides = shadow.getElementById("measure-guides");
+
     const hide = () => {
       [ovMargin, ovBorder, ovPadding, ovContent, ovOutline, hoverPill].forEach(
         (n) => (n.style.display = "none")
       );
+      layoutOverlay.replaceChildren();
+      measureGuides.innerHTML = "";
     };
 
-    const draw = (el, { mouseEvent = null, isPinned = false, highlightZone = null, showBoxModel = true, showTooltip = null } = {}) => {
+    const draw = (el, { mouseEvent = null, isPinned = false, highlightZone = null, showBoxModel = true, showTooltip = null, showGuides = false } = {}) => {
       if (!el) {
         hide();
         return;
@@ -55,6 +60,27 @@
       });
       ovOutline.classList.toggle("locked", isPinned);
       shadow.host.toggleAttribute("data-locked", isPinned && !showBoxModel);
+      layoutOverlay.replaceChildren();
+      const display = cs.display;
+      if (showBoxModel && /^(inline-)?(flex|grid)$/.test(display)) {
+        [...el.children].forEach((child, index) => {
+          const cr = child.getBoundingClientRect();
+          const mark = document.createElement("div");
+          mark.className = "layout-item-marker";
+          mark.style.cssText = `left:${cr.left}px;top:${cr.top}px;width:${cr.width}px;height:${cr.height}px`;
+          mark.textContent = String(index + 1);
+          layoutOverlay.appendChild(mark);
+        });
+      }
+      if (showGuides && el.parentElement) {
+        const p = el.parentElement.getBoundingClientRect();
+        const x = Math.max(6, Math.min(window.innerWidth - 6, r.left));
+        const y1 = Math.max(6, Math.min(window.innerHeight - 6, p.top));
+        const y2 = Math.max(6, Math.min(window.innerHeight - 6, r.top));
+        measureGuides.setAttribute("viewBox", `0 0 ${window.innerWidth} ${window.innerHeight}`);
+        measureGuides.innerHTML = `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}"/><text x="${x + 5}" y="${(y1 + y2) / 2}">${fmtPx(Math.abs(r.top - p.top))}px</text><line x1="${p.left}" y1="${r.top + r.height / 2}" x2="${r.left}" y2="${r.top + r.height / 2}"/><text x="${(p.left + r.left) / 2}" y="${r.top + r.height / 2 - 5}">${fmtPx(Math.abs(r.left - p.left))}px</text>`;
+      } else measureGuides.innerHTML = "";
+
       [[ovMargin, "margin"], [ovBorder, "border"], [ovPadding, "padding"], [ovContent, "content"]].forEach(([layer, zone]) => {
         layer.style.opacity = showBoxModel && highlightZone && highlightZone !== zone ? "0.16" : "1";
         layer.style.outline = showBoxModel && highlightZone === zone ? "2px solid #1a73e8" : "none";
@@ -66,6 +92,18 @@
         const sel = getSelector(el).slice(tag.length);
         const contrast = getContrast(cs.color, el);
         const rows = getTooltipRows(el, cs);
+        const layoutRows = /^(inline-)?(flex|grid)$/.test(cs.display)
+          ? `<div class="tip-row"><span class="tip-k">layout</span><span class="tip-v"><span class="txt">${cs.display} · ${el.children.length} items · gap ${esc(cs.gap)}</span></span></div>`
+          : "";
+        const createsStackingContext = (node) => {
+          for (let current = node; current && current !== document.documentElement; current = current.parentElement) {
+            const style = getComputedStyle(current);
+            if ((style.position !== "static" && style.zIndex !== "auto") || style.position === "fixed" || style.position === "sticky" || Number(style.opacity) < 1 || style.transform !== "none" || style.filter !== "none" || style.isolation === "isolate" || style.contain.includes("paint")) return true;
+          }
+          return false;
+        };
+        const zIndex = `${cs.zIndex}${createsStackingContext(el) ? " · stacking context" : ""}`;
+        const spacing = (a, b, c, d) => `${fmtPx(num(a))} ${fmtPx(num(b))} ${fmtPx(num(c))} ${fmtPx(num(d))}`;
         const rowHtml = rows.map((row) => `
           <div class="tip-row">
             <span class="tip-k">${esc(row.key)}</span>
@@ -78,6 +116,13 @@
           </div>
           <div class="tip-card">
             ${rowHtml}
+            <div class="tip-row"><span class="tip-k">z-index</span><span class="tip-v"><span class="txt">${esc(zIndex)}</span></span></div>
+            ${layoutRows}
+            <div class="tip-box-model">
+              <div><span>margin</span><b>${spacing(cs.marginTop, cs.marginRight, cs.marginBottom, cs.marginLeft)}</b></div>
+              <div><span>border</span><b>${spacing(cs.borderTopWidth, cs.borderRightWidth, cs.borderBottomWidth, cs.borderLeftWidth)}</b></div>
+              <div><span>padding</span><b>${spacing(cs.paddingTop, cs.paddingRight, cs.paddingBottom, cs.paddingLeft)}</b></div>
+            </div>
             <div class="tip-row tip-a11y">
               <span class="tip-k">contrast</span>
               <span class="tip-v"><span class="txt ${contrast.level === "Low" ? "tip-bad" : "tip-ok"}">${contrast.ratio} · ${contrast.level}</span></span>
