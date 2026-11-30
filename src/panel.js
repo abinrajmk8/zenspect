@@ -325,8 +325,11 @@
             const lineNumber = index + 1;
             return `<span id="line-${lineNumber}" class="full-source-line${lineNumber === source.line ? " current" : ""}"><span>${lineNumber}</span><code>${escapeHtml(line) || " "}</code></span>`;
           }).join("");
+          const sourceTheme = shadow.host.dataset.theme === "black"
+            ? { bg: "#1e1e1e", fg: "#d4d4d4", header: "#252526", border: "#3e3e42", muted: "#858585", selection: "#264f78" }
+            : { bg: "#ffffff", fg: "#333333", header: "#f3f3f3", border: "#d4d4d4", muted: "#616161", selection: "#add6ff" };
           tab.document.open();
-          tab.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(source.path)}:${source.line}</title><style>body{margin:0;background:#111;color:#eee;font:13px/1.6 ui-monospace,monospace}header{position:sticky;top:0;padding:10px 16px;background:#1b1b1b;border-bottom:1px solid #333}pre{margin:0;padding:12px 0;overflow:auto}.full-source-line{display:flex;min-height:1.6em}.full-source-line>span{width:5em;flex:0 0 5em;padding-right:1em;text-align:right;color:#777;user-select:none}.full-source-line code{white-space:pre}.full-source-line.current{background:#5b4b00;color:#fff2b2}#line-${source.line}{scroll-margin-top:52px}</style></head><body><header>${escapeHtml(source.path)} · line ${source.line}</header><pre>${fullLines}</pre><script>location.hash='line-${source.line}'</script></body></html>`);
+          tab.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escapeHtml(source.path)}:${source.line}</title><style>body{margin:0;background:${sourceTheme.bg};color:${sourceTheme.fg};font:13px/1.6 ui-monospace,monospace}header{position:sticky;top:0;padding:10px 16px;background:${sourceTheme.header};border-bottom:1px solid ${sourceTheme.border}}pre{margin:0;padding:12px 0;overflow:auto}.full-source-line{display:flex;min-height:1.6em}.full-source-line>span{width:5em;flex:0 0 5em;padding-right:1em;text-align:right;color:${sourceTheme.muted};user-select:none}.full-source-line code{white-space:pre}.full-source-line.current{background:${sourceTheme.selection};color:${sourceTheme.fg}}#line-${source.line}{scroll-margin-top:52px}</style></head><body><header>${escapeHtml(source.path)} · line ${source.line}</header><pre>${fullLines}</pre><script>location.hash='line-${source.line}'</script></body></html>`);
           tab.document.close();
         });
       };
@@ -948,21 +951,21 @@
             <span>${fmtPx(r.width)} × ${fmtPx(r.height)} px</span>
             ${isPinned ? `<span class="pin-chip">Pinned</span>` : ""}
           </div>
-          ${reactName ? `<div class="react-pill">⚛ ${escapeHtml(reactName)}</div>` : ""}
+          ${reactName ? `<div class="react-pill"><span class="react-mark" aria-hidden="true">R</span> ${escapeHtml(reactName)}</div>` : ""}
           <div class="action-row primary-actions">
             <button id="act-copy-css" class="btn-primary">Copy CSS</button>
             <button id="act-parent" class="btn-secondary" ${!canParent ? "disabled" : ""}>↑ Parent</button>
             ${isPinned ? `<button id="act-unpin" class="btn-secondary">Unpin</button>` : ""}
           </div>
-          <details class="tool-group">
-            <summary>Element tools</summary>
-            <div class="action-row">
+          <section class="tool-group element-tool-group" aria-label="Element tools">
+            <div class="tool-group-title">Element tools</div>
+            <div class="action-row element-tools-row" role="group" aria-label="Element tools">
               <button id="act-file-tree" class="btn-secondary">Component source</button>
               <button id="act-matched-css" class="btn-secondary">Matched CSS</button>
               <button id="act-changes" class="btn-secondary">Changes</button>
               <button id="act-forced-states" class="btn-secondary">Element states</button>
             </div>
-          </details>
+          </section>
           <details class="tool-group">
             <summary>Page audits</summary>
             <div class="action-row">

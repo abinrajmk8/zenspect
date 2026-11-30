@@ -9,10 +9,10 @@ const context = { window: {} };
 vm.runInNewContext(source, context);
 const css = context.window.__ZenSpect.CSS;
 
-test("styles define both default light theme and Zen Black theme tokens", () => {
+test("styles define VS Code Light+ and Dark+ theme tokens", () => {
   assert.match(css, /:host\s*\{[\s\S]*--bg:\s*#ffffff;/);
-  assert.match(css, /#panel\[data-theme="black"\]\s*\{[\s\S]*--bg:\s*#000000;/);
-  assert.match(css, /:host\(\[data-theme="black"\]\)\s+#hover-pill/);
+  assert.match(css, /:host\(\[data-theme="black"\]\)\s*\{[\s\S]*--bg:\s*#1e1e1e;/);
+  assert.match(css, /:host\(\[data-theme="black"\]\)\s*\{[\s\S]*--accent:\s*#007acc;/);
 });
 
 test("styles isolate box overlays when locked and hide non-essential chrome when docked", () => {

@@ -12,6 +12,7 @@ function createContentHarness(options = {}) {
   let hideCalls = 0;
   let renderInspectCalls = [];
   let statusHistory = [];
+  let toastHistory = [];
   let panelCleanupCalls = 0;
   let hostRemoved = false;
   let observerCallback = null;
@@ -136,7 +137,7 @@ function createContentHarness(options = {}) {
   const window = {
     innerWidth: 1200,
     innerHeight: 800,
-    matchMedia: () => ({ matches: false }),
+    matchMedia: () => ({ matches: options.prefersDark === true }),
     addEventListener(type, fn) {
       if (!winListeners.has(type)) winListeners.set(type, []);
       winListeners.get(type).push(fn);
@@ -166,7 +167,7 @@ function createContentHarness(options = {}) {
         renderInspect: (el, isPinned) => renderInspectCalls.push({ el, isPinned }),
         renderSettings: () => {},
         setStatus: (msg) => statusHistory.push(msg),
-        showToast: () => {},
+        showToast: (msg) => toastHistory.push(msg),
         cleanup: () => { panelCleanupCalls++; }
       };
     }
@@ -200,6 +201,8 @@ function createContentHarness(options = {}) {
     context,
     document,
     window,
+    host,
+    panelNode,
     shadowNodes,
     targetEl,
     childEl,
@@ -209,6 +212,7 @@ function createContentHarness(options = {}) {
     drawCalls,
     renderInspectCalls,
     statusHistory,
+    toastHistory,
     get panelHandlers() { return panelHandlers; },
     get hideCalls() { return hideCalls; },
     get panelCleanupCalls() { return panelCleanupCalls; },
@@ -229,6 +233,26 @@ function createContentHarness(options = {}) {
     }
   };
 }
+
+test("theme toggle switches between VS Code Light+ and Dark+", () => {
+  const h = createContentHarness();
+  assert.equal(h.host.dataset.theme, "light");
+
+  h.shadowNodes["btn-theme"].click();
+  assert.equal(h.host.dataset.theme, "black");
+  assert.equal(h.panelNode.dataset.theme, "black");
+  assert.match(h.toastHistory.at(-1), /VS Code Dark\+/);
+
+  h.shadowNodes["btn-theme"].click();
+  assert.equal(h.host.dataset.theme, "light");
+  assert.equal(h.panelNode.dataset.theme, "light");
+  assert.match(h.toastHistory.at(-1), /VS Code Light\+/);
+});
+
+test("initial theme follows the system dark-mode preference", () => {
+  const h = createContentHarness({ prefersDark: true });
+  assert.equal(h.host.dataset.theme, "black");
+});
 
 test("re-injecting content script toggles off and destroys an active inspector", () => {
   const h = createContentHarness();
