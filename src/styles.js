@@ -587,13 +587,19 @@
       border-top: 1px solid var(--border);
       background: var(--bg-subtle);
       display: flex;
+      align-items: center;
       justify-content: space-between;
+      gap: 10px;
       font-size: 11px;
       color: var(--text-muted);
     }
     #status-txt { min-width: 0; overflow-wrap: anywhere; }
+    .footer-links { display: inline-flex; align-items: center; gap: 10px; flex: 0 0 auto; }
     .repo-link { color: inherit; text-decoration: none; }
     .repo-link:hover { color: var(--text); text-decoration: underline; }
+    .sponsor-link { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border: 1px solid var(--border); border-radius: 6px; color: var(--text); text-decoration: none; white-space: nowrap; }
+    .sponsor-link:hover { border-color: var(--accent); color: var(--accent); background: var(--btn-hover); }
+    .sponsor-link:focus-visible, .repo-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
 
     /* Toast */
     .toast {

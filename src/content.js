@@ -70,7 +70,10 @@
       <div id="body"></div>
       <div class="footer">
         <span id="status-txt" role="status" aria-live="polite" aria-atomic="true">Hover to inspect, click to pin.</span>
-        <a class="repo-link" href="https://github.com/abinrajmk8/zenspect" target="_blank" rel="noreferrer" title="ZenSpect repository on GitHub">abinrajmk8/</a>
+        <span class="footer-links">
+          <a class="sponsor-link" href="https://github.com/sponsors/abinrajmk8" target="_blank" rel="noopener noreferrer" title="Support ZenSpect on GitHub Sponsors"><span aria-hidden="true">☕</span> Sponsor</a>
+          <a class="repo-link" href="https://github.com/abinrajmk8/zenspect" target="_blank" rel="noopener noreferrer" title="ZenSpect repository on GitHub">abinrajmk8/</a>
+        </span>
       </div>
       <div class="rz rz-w" data-dir="w"></div>
       <div class="rz rz-e" data-dir="e"></div>
