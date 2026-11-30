@@ -35,5 +35,6 @@ Clean, open-source CSS, box-model & React component inspector for **Zen Browser*
 - **Animation inspector** to pause, play, reverse, and change the speed of Web Animations API animations.
 - **Changes view** with a readable list of live CSS edits, reset controls, and optional page-scoped overrides saved in extension storage.
 - **Draggable floating restore button** when the panel is minimized.
+- **Pinned outline settings** for color, thickness, opacity, and visibility.
 
 Saved overrides are stored locally by page path and applied as inline styles on future visits. They do not modify application source files. Accessibility checks and forced state previews are best-effort page-level diagnostics, not full replacements for browser DevTools or assistive-technology testing.

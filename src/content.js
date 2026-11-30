@@ -77,6 +77,10 @@
     onStyleChange: (el) => {
       if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl), showBoxModel: !pinnedEl, showTooltip: !pinnedEl });
     },
+    onPinnedOutlineChange: (settings) => {
+      overlay.setPinnedOutline(settings);
+      if (pinnedEl?.isConnected && !paused) overlay.draw(pinnedEl, { isPinned: true, showBoxModel: false, showTooltip: false });
+    },
     onBoxModelHover: (el, zone) => {
       if (!paused) overlay.draw(el, { isPinned: Boolean(pinnedEl), highlightZone: zone, showBoxModel: !pinnedEl, showTooltip: !pinnedEl });
     },
@@ -114,6 +118,14 @@
       overlay.draw(el, { isPinned: true, showBoxModel: false, showTooltip: false });
     }
   });
+
+  const restorePinnedOutlineSettings = async () => {
+    try {
+      const saved = await browser.storage.local.get("zenspectPinnedOutline");
+      overlay.setPinnedOutline(saved?.zenspectPinnedOutline);
+    } catch (_) { /* storage may be unavailable in restricted pages */ }
+  };
+  restorePinnedOutlineSettings();
 
   const btnTheme = shadow.getElementById("btn-theme");
   const btnPause = shadow.getElementById("btn-pause");

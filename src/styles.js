@@ -272,6 +272,10 @@
     .settings-view { display: flex; flex-direction: column; gap: 16px; }
     .settings-field { display: flex; flex-direction: column; gap: 6px; color: var(--text); font-size: 12px; }
     .settings-field select { padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-solid); color: var(--text); font: inherit; }
+    .settings-outline-group { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-subtle); }
+    .settings-check { display: flex; align-items: center; gap: 8px; color: var(--text); font-size: 12px; }
+    .settings-field input[type="range"] { width: 100%; accent-color: var(--accent); }
+    .settings-field input[type="color"] { width: 42px; height: 28px; padding: 2px; border: 1px solid var(--border); border-radius: 5px; background: var(--bg-solid); cursor: pointer; }
     .props-peek { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
     .prop-chip { color: var(--text-muted); background: var(--bg-solid); border: 1px solid var(--border); border-radius: 6px; padding: 2px 7px; font: 10px var(--font-mono); }
     .prop-chip b { color: var(--text); }

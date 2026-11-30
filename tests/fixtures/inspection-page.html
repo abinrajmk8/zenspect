@@ -195,20 +195,43 @@
         assert(!panel.classList.contains("minimized") && restore.style.display === "none", "restore click did not reopen panel");
       });
 
-      await check("Settings controls update and persist font size and overlay opacity", async () => {
+      await check("Settings controls update and persist font size, overlay opacity, and pinned outline", async () => {
+        clickPageElement(target);
         click("btn-settings");
         await flush();
         const font = body.querySelector("#settings-font-size");
         const opacity = body.querySelector("#settings-opacity");
-        assert(Boolean(font && opacity), "settings controls missing");
+        const outlineEnabled = body.querySelector("#settings-outline-enabled");
+        const outlineColor = body.querySelector("#settings-outline-color");
+        const outlineThickness = body.querySelector("#settings-outline-thickness");
+        const outlineOpacity = body.querySelector("#settings-outline-opacity");
+        assert(Boolean(font && opacity && outlineEnabled && outlineColor && outlineThickness && outlineOpacity), "settings controls missing");
         font.value = "14";
         font.dispatchEvent(new Event("change", { bubbles: true }));
         opacity.value = "0.12";
         opacity.dispatchEvent(new Event("input", { bubbles: true }));
+        outlineColor.value = "#12abef";
+        outlineColor.dispatchEvent(new Event("input", { bubbles: true }));
+        outlineColor.dispatchEvent(new Event("change", { bubbles: true }));
+        outlineThickness.value = "3";
+        outlineThickness.dispatchEvent(new Event("input", { bubbles: true }));
+        outlineThickness.dispatchEvent(new Event("change", { bubbles: true }));
+        outlineOpacity.value = "45";
+        outlineOpacity.dispatchEvent(new Event("input", { bubbles: true }));
+        outlineOpacity.dispatchEvent(new Event("change", { bubbles: true }));
         await flush();
         assert(panel.style.fontSize === "14px", "font size not applied");
         assert(window.__zenspectStorage.zenspectFontSize === 14, "font size not stored");
         assert(window.__zenspectStorage.zenspectOverlayOpacity === 0.12, "overlay opacity not stored");
+        assert(window.__zenspectStorage.zenspectPinnedOutline.color === "#12abef", "outline color not stored");
+        assert(window.__zenspectStorage.zenspectPinnedOutline.thickness === 3, "outline thickness not stored");
+        assert(window.__zenspectStorage.zenspectPinnedOutline.opacity === 45, "outline opacity not stored");
+        assert(shadow.getElementById("ov-outline").style.border === "3px solid rgb(18, 171, 239)", "pinned outline style not updated");
+        outlineEnabled.checked = false;
+        outlineEnabled.dispatchEvent(new Event("change", { bubbles: true }));
+        await flush();
+        assert(window.__zenspectStorage.zenspectPinnedOutline.enabled === false, "disabled outline setting not stored");
+        assert(shadow.getElementById("ov-outline").style.display === "none", "disabled outline remained visible");
         click("settings-back");
       });
 

@@ -16,6 +16,7 @@ function createContentHarness(options = {}) {
   let hostRemoved = false;
   let observerCallback = null;
   let observerDisconnected = false;
+  let pinnedOutlineSettings = null;
 
   const makeBtn = (id) => {
     const listeners = new Map();
@@ -155,6 +156,7 @@ function createContentHarness(options = {}) {
     },
     createOverlay: () => ({
       draw: (el, opts) => drawCalls.push({ el, opts }),
+      setPinnedOutline: (settings) => { pinnedOutlineSettings = settings; },
       hide: () => { hideCalls++; }
     }),
     createPanel: (_shadow, handlers) => {
@@ -211,6 +213,7 @@ function createContentHarness(options = {}) {
     get hideCalls() { return hideCalls; },
     get panelCleanupCalls() { return panelCleanupCalls; },
     get hostRemoved() { return hostRemoved; },
+    get pinnedOutlineSettings() { return pinnedOutlineSettings; },
     setPointTarget(el) { pointTarget = el; },
     setDynamicTarget(el) { dynamicTarget = el; },
     triggerMutation() { observerCallback?.(); },
@@ -277,6 +280,33 @@ test("click-to-pin, descendant pin, outside unpin, and two-stage Escape work end
   assert.equal(h.renderInspectCalls.at(-1).isPinned, false);
   h.dispatchDoc("keydown", { key: "Escape" });
   assert.equal(h.hostRemoved, true);
+});
+
+test("pinned outline setting changes apply immediately to the selected element", () => {
+  const h = createContentHarness();
+  h.setPointTarget(h.targetEl);
+  h.dispatchDoc("click", {
+    target: h.targetEl,
+    clientX: 5,
+    clientY: 5,
+    composedPath: () => [h.targetEl],
+    preventDefault() {},
+    stopPropagation() {}
+  });
+
+  const settings = { enabled: true, color: "#12abef", thickness: 3, opacity: 45 };
+  h.panelHandlers.onPinnedOutlineChange(settings);
+
+  assert.equal(h.pinnedOutlineSettings, settings);
+  assert.equal(h.drawCalls.at(-1).el, h.targetEl);
+  assert.equal(h.drawCalls.at(-1).opts.isPinned, true);
+});
+
+test("restores saved pinned outline settings into the overlay", async () => {
+  const settings = { enabled: false, color: "#12abef", thickness: 3, opacity: 45 };
+  const h = createContentHarness({ storageData: { zenspectPinnedOutline: settings } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(h.pinnedOutlineSettings, settings);
 });
 
 test("Alt key shows guides when held and clears them on keyup and window blur", () => {

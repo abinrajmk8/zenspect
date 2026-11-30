@@ -2,7 +2,7 @@
   window.__ZenSpect = window.__ZenSpect || {};
 
   window.__ZenSpect.createOverlay = (shadow) => {
-    const { num, fmtPx, rgbToHex, getSelector, getContrast, getTooltipRows } = window.__ZenSpect.utils;
+    const { num, fmtPx, rgbToHex, getSelector, getContrast, getTooltipRows, normalizePinnedOutlineSettings } = window.__ZenSpect.utils;
 
     const ovMargin = shadow.getElementById("ov-margin");
     const ovBorder = shadow.getElementById("ov-border");
@@ -12,6 +12,7 @@
     const hoverPill = shadow.getElementById("hover-pill");
     const layoutOverlay = shadow.getElementById("layout-overlay");
     const measureGuides = shadow.getElementById("measure-guides");
+    let pinnedOutline = normalizePinnedOutlineSettings();
 
     const hide = () => {
       [ovMargin, ovBorder, ovPadding, ovContent, ovOutline, hoverPill].forEach(
@@ -54,10 +55,12 @@
         width: `${Math.max(0, r.width - bl - br - pl - pr)}px`, height: `${Math.max(0, r.height - bt - bb - pt - pb)}px`
       });
       Object.assign(ovOutline.style, {
-        display: "block",
+        display: isPinned && !pinnedOutline.enabled ? "none" : "block",
         top: `${r.top}px`, left: `${r.left}px`,
         width: `${r.width}px`, height: `${r.height}px`
       });
+      ovOutline.style.border = isPinned ? `${pinnedOutline.thickness}px solid ${pinnedOutline.color}` : "";
+      ovOutline.style.opacity = isPinned ? String(pinnedOutline.opacity / 100) : "";
       ovOutline.classList.toggle("locked", isPinned);
       shadow.host.toggleAttribute("data-locked", isPinned && !showBoxModel);
       layoutOverlay.replaceChildren();
@@ -148,6 +151,10 @@
       }
     };
 
-    return { draw, hide };
+    const setPinnedOutline = (settings) => {
+      pinnedOutline = normalizePinnedOutlineSettings(settings);
+    };
+
+    return { draw, hide, setPinnedOutline };
   };
 })();

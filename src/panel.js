@@ -2,7 +2,7 @@
   window.__ZenSpect = window.__ZenSpect || {};
 
   window.__ZenSpect.createPanel = (shadow, handlers) => {
-    const { num, fmtPx, rgbToHex, getContrast, getSelector, getUniqueSelector, getReactComponent, getReactDetails, buildCssSnippet, getMatchedCssRules, highlightCss, getCssValueSuggestions, getPageAudit, getSourceFileContent } =
+    const { num, fmtPx, rgbToHex, getContrast, getSelector, getUniqueSelector, getReactComponent, getReactDetails, buildCssSnippet, getMatchedCssRules, highlightCss, getCssValueSuggestions, getPageAudit, getSourceFileContent, normalizePinnedOutlineSettings } =
       window.__ZenSpect.utils;
 
     const panel = shadow.getElementById("panel");
@@ -22,15 +22,23 @@
     const renderSettings = async () => {
       viewMode = "settings";
       const store = (typeof browser !== "undefined" && browser.storage && browser.storage.local) || null;
-      const settings = await store?.get(["zenspectFontSize", "zenspectOverlayOpacity"]).catch(() => ({})) || {};
+      const settings = await store?.get(["zenspectFontSize", "zenspectOverlayOpacity", "zenspectPinnedOutline"]).catch(() => ({})) || {};
       const size = Number(settings.zenspectFontSize) || 12.5;
       const opacity = Number(settings.zenspectOverlayOpacity) || 0.08;
+      const pinnedOutline = normalizePinnedOutlineSettings(settings.zenspectPinnedOutline);
       bodyEl.innerHTML = `<div class="settings-view">
         <div class="file-tree-toolbar"><button id="settings-back" class="btn-secondary">← Inspect</button><span>Settings</span></div>
         <label class="settings-field"><span>Interface font size</span><select id="settings-font-size">
           ${[[11, "Small"], [12.5, "Default"], [14, "Large"], [16, "Extra large"]].map(([value, label]) => `<option value="${value}" ${size === value ? "selected" : ""}>${label}</option>`).join("")}
         </select></label>
         <label class="settings-field"><span>Hover overlay opacity <output id="settings-opacity-value">${Math.round(opacity * 100)}%</output></span><input id="settings-opacity" type="range" min="0.02" max="0.18" step="0.01" value="${opacity}"></label>
+        <div class="settings-outline-group">
+          <div class="settings-field"><span>Pinned element outline</span></div>
+          <label class="settings-check"><input id="settings-outline-enabled" type="checkbox" ${pinnedOutline.enabled ? "checked" : ""}><span>Show outline</span></label>
+          <label class="settings-field"><span>Color</span><input id="settings-outline-color" type="color" value="${pinnedOutline.color}"></label>
+          <label class="settings-field"><span>Thickness <output id="settings-outline-thickness-value">${fmtPx(pinnedOutline.thickness)}px</output></span><input id="settings-outline-thickness" type="range" min="0.5" max="8" step="0.5" value="${pinnedOutline.thickness}"></label>
+          <label class="settings-field"><span>Opacity <output id="settings-outline-opacity-value">${pinnedOutline.opacity}%</output></span><input id="settings-outline-opacity" type="range" min="0" max="100" step="1" value="${pinnedOutline.opacity}"></label>
+        </div>
         <div class="settings-field"><span>Toggle shortcut</span><button id="settings-shortcut" class="btn-secondary">Customize in browser settings</button></div>
         <div class="source-empty">Shortcut: Alt+Shift+Z by default. Change it in Firefox’s extension shortcut settings.</div>
       </div>`;
@@ -45,6 +53,28 @@
         shadow.host.style.setProperty("--box-opacity", value);
         bodyEl.querySelector("#settings-opacity-value").textContent = `${Math.round(value * 100)}%`;
         await store?.set({ zenspectOverlayOpacity: value });
+      });
+      const outlineControls = [
+        bodyEl.querySelector("#settings-outline-enabled"),
+        bodyEl.querySelector("#settings-outline-color"),
+        bodyEl.querySelector("#settings-outline-thickness"),
+        bodyEl.querySelector("#settings-outline-opacity")
+      ].filter(Boolean);
+      const updatePinnedOutline = async (persist) => {
+        const current = normalizePinnedOutlineSettings({
+          enabled: bodyEl.querySelector("#settings-outline-enabled").checked,
+          color: bodyEl.querySelector("#settings-outline-color").value,
+          thickness: bodyEl.querySelector("#settings-outline-thickness").value,
+          opacity: bodyEl.querySelector("#settings-outline-opacity").value
+        });
+        bodyEl.querySelector("#settings-outline-thickness-value").textContent = `${fmtPx(current.thickness)}px`;
+        bodyEl.querySelector("#settings-outline-opacity-value").textContent = `${current.opacity}%`;
+        handlers.onPinnedOutlineChange?.(current);
+        if (persist) await store?.set({ zenspectPinnedOutline: current });
+      };
+      outlineControls.forEach((control) => {
+        control.addEventListener("input", () => updatePinnedOutline(false));
+        control.addEventListener("change", () => updatePinnedOutline(true));
       });
       bodyEl.querySelector("#settings-shortcut")?.addEventListener("click", async () => {
         try { await browser.commands.openShortcutSettings(); }

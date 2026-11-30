@@ -4,6 +4,21 @@
   const num = (v) => parseFloat(v) || 0;
   const fmtPx = (n) => (Number.isInteger(n) ? `${n}` : n.toFixed(1).replace(/\.0$/, ""));
 
+  const normalizePinnedOutlineSettings = (settings = {}) => {
+    if (!settings || typeof settings !== "object") settings = {};
+    const thickness = Number(settings.thickness);
+    const opacity = Number(settings.opacity);
+    const color = typeof settings.color === "string" && /^#[\da-f]{6}$/i.test(settings.color)
+      ? settings.color.toLowerCase()
+      : "#ffffff";
+    return {
+      enabled: settings.enabled !== false,
+      color,
+      thickness: Number.isFinite(thickness) ? Math.min(8, Math.max(0.5, thickness)) : 1,
+      opacity: Number.isFinite(opacity) ? Math.min(100, Math.max(0, opacity)) : 92
+    };
+  };
+
   const parseRgb = (str) => {
     const m = str?.match(/[\d.]+/g);
     if (!m) return null;
@@ -862,6 +877,7 @@
   window.__ZenSpect.utils = {
     num,
     fmtPx,
+    normalizePinnedOutlineSettings,
     rgbToHex,
     getContrast,
     getSelector,
