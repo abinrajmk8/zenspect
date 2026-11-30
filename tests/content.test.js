@@ -40,6 +40,7 @@ function createContentHarness(options = {}) {
       },
       setAttribute(k, v) { attrs.set(k, String(v)); },
       getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
+      setHTML(markup) { this.innerHTML = markup; },
       addEventListener(type, fn) {
         if (!listeners.has(type)) listeners.set(type, []);
         listeners.get(type).push(fn);
@@ -75,6 +76,8 @@ function createContentHarness(options = {}) {
     contains: (node) => node === host,
     attachShadow: () => ({
       innerHTML: "",
+      setHTML(markup) { this.innerHTML = markup; },
+      appendChild() {},
       getElementById: (id) => shadowNodes[id] || makeBtn(id)
     }),
     remove: () => { hostRemoved = true; }
@@ -117,7 +120,8 @@ function createContentHarness(options = {}) {
     documentElement: { append() {}, appendChild() {} },
     body: { tagName: "BODY" },
     getElementById: (id) => (id === "zenspect-root" ? existingHost : null),
-    createElement: () => {
+    createElement: (tagName) => {
+      if (tagName === "style") return { textContent: "" };
       existingHost = host;
       return host;
     },
@@ -191,6 +195,7 @@ function createContentHarness(options = {}) {
       storage: { local: { get: async () => storageData } }
     },
     MutationObserver,
+    Sanitizer: class Sanitizer { constructor(config) { this.config = config; } },
     setTimeout: () => 1,
     clearTimeout() {}
   };

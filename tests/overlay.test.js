@@ -23,6 +23,7 @@ function makeNode(id = "") {
     },
     setAttribute(name, value) { this.attributes[name] = String(value); },
     toggleAttribute(name, value) { if (value) this.attributes[name] = ""; else delete this.attributes[name]; },
+    setHTML(markup) { this.innerHTML = markup; },
     replaceChildren(...children) { this.children = children; },
     appendChild(child) { this.children.push(child); return child; }
   };
@@ -43,7 +44,12 @@ function createOverlay() {
   };
   const context = {
     window: { innerWidth: 800, innerHeight: 600 },
-    document: { documentElement: {}, createElement: (tag) => ({ tagName: tag, style: {}, className: "", textContent: "" }) },
+    document: {
+      documentElement: {},
+      createElement: (tag) => ({ tagName: tag, style: {}, className: "", textContent: "" }),
+      createElementNS: (_namespace, tag) => ({ tagName: tag, attributes: {}, setAttribute(name, value) { this.attributes[name] = String(value); }, textContent: "" })
+    },
+    Sanitizer: class Sanitizer { constructor(config) { this.config = config; } },
     getComputedStyle: (element) => element.computed
   };
   context.window.__ZenSpect = { utils };
@@ -90,8 +96,9 @@ test("draws layout child markers and Alt distance guides", () => {
   overlay.draw(fixtureElement(), { showTooltip: false, showGuides: true });
   assert.equal(nodes["layout-overlay"].children.length, 1);
   assert.equal(nodes["layout-overlay"].children[0].textContent, "1");
-  assert.match(nodes["measure-guides"].innerHTML, /50px/);
-  assert.match(nodes["measure-guides"].innerHTML, /30px/);
+  const guideLabels = nodes["measure-guides"].children.map((node) => node.textContent).join(" ");
+  assert.match(guideLabels, /50px/);
+  assert.match(guideLabels, /30px/);
 });
 
 test("shows selector, dimensions, z-index, layout, box metrics, and contrast in hover details", () => {
@@ -115,7 +122,7 @@ test("pinned draw locks overlays and hide clears all visual layers", () => {
   overlay.hide();
   assert.equal(nodes["ov-outline"].style.display, "none");
   assert.deepEqual(nodes["layout-overlay"].children, []);
-  assert.equal(nodes["measure-guides"].innerHTML, "");
+  assert.deepEqual(nodes["measure-guides"].children, []);
 });
 
 test("customizes the pinned outline and supports hiding it", () => {
@@ -140,7 +147,7 @@ test("draw(null) hides overlays and clears layout and guides", () => {
   assert.equal(nodes["ov-outline"].style.display, "none");
   assert.equal(nodes["hover-pill"].style.display, "none");
   assert.deepEqual(nodes["layout-overlay"].children, []);
-  assert.equal(nodes["measure-guides"].innerHTML, "");
+  assert.deepEqual(nodes["measure-guides"].children, []);
 });
 
 test("highlightZone dims non-selected layers and outlines the active zone", () => {
@@ -219,8 +226,8 @@ test("clears measure guides when element has no parentElement", () => {
   const { overlay, nodes } = createOverlay();
   const el = fixtureElement();
   overlay.draw(el, { showTooltip: false, showGuides: true });
-  assert.notEqual(nodes["measure-guides"].innerHTML, "");
+  assert.ok(nodes["measure-guides"].children.length > 0);
   el.parentElement = null;
   overlay.draw(el, { showTooltip: false, showGuides: true });
-  assert.equal(nodes["measure-guides"].innerHTML, "");
+  assert.deepEqual(nodes["measure-guides"].children, []);
 });

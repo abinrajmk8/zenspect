@@ -17,7 +17,7 @@ const titles = [
   "Dock and side buttons update panel layout state",
   "Dragging the panel header moves the floating panel",
   "Minimize and floating restore button work",
-  "Settings controls update and persist font size and overlay opacity",
+  "Settings controls update and persist font size, overlay opacity, and pinned outline",
   "Forced pseudo-state control marks and clears the selected element",
   "Colors, fonts, assets, accessibility, and CSS overview views open",
   "Accessibility audit issue click selects and inspects the affected element",

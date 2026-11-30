@@ -23,22 +23,17 @@
           elements: [
             "a", "article", "b", "br", "button", "code", "details", "div", "h3", "header", "i", "img",
             "input", "label", "li", "option", "output", "pre", "section", "select", "small", "span",
-            "strong", "style", "summary", "ul",
-            { name: "svg", namespace: "http://www.w3.org/2000/svg", attributes: ["viewBox", "aria-hidden"] },
+            "strong", "summary", "ul",
+            { name: "svg", namespace: "http://www.w3.org/2000/svg", attributes: ["viewBox"] },
             { name: "path", namespace: "http://www.w3.org/2000/svg", attributes: ["d"] },
             { name: "circle", namespace: "http://www.w3.org/2000/svg", attributes: ["cx", "cy", "r"] },
-            { name: "rect", namespace: "http://www.w3.org/2000/svg", attributes: ["x", "y", "width", "height", "rx"] }
+            { name: "rect", namespace: "http://www.w3.org/2000/svg", attributes: ["x", "y", "rx"] }
           ],
           attributes: [
             "alt", "aria-atomic", "aria-expanded", "aria-hidden", "aria-label", "aria-live", "aria-pressed",
             "autocomplete", "charset", "checked", "class", "disabled", "height", "href", "id", "loading",
             "max", "min", "name", "placeholder", "referrerpolicy", "rel", "role", "selected", "spellcheck",
             "src", "step", "style", "tabindex", "target", "title", "type", "value", "width",
-            "data-animation-action", "data-animation-index", "data-animation-rate", "data-asset-dimensions-index",
-            "data-asset-preview-index", "data-audit-copy", "data-audit-index", "data-box-zone", "data-category",
-            "data-copy", "data-copy-audit-url", "data-copy-source", "data-copy-svg-index", "data-css-edit", "data-dir",
-            "data-effective", "data-font-family", "data-ineffective-index", "data-layout-property", "data-rule-card-index",
-            "data-search", "data-sec", "data-source-index", "data-states", "data-svg-preview", "data-theme", "data-toggle"
           ]
         });
     const markupSanitizer = createMarkupSanitizer();
