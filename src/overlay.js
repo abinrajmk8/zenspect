@@ -101,7 +101,8 @@
           (cs.position !== "static" && cs.zIndex !== "auto") ||
           (isFlexOrGridItem && cs.zIndex !== "auto") ||
           Number(cs.opacity) < 1 || cs.transform !== "none" || cs.filter !== "none" ||
-          cs.isolation === "isolate" || cs.contain.includes("paint");
+          cs.perspective !== "none" || cs.mixBlendMode !== "normal" ||
+          cs.isolation === "isolate" || /(layout|paint|strict|content)/.test(cs.contain);
         const zIndex = `${cs.zIndex}${createsStackingContext ? " · stacking context" : ""}`;
         const spacing = (a, b, c, d) => `${fmtPx(num(a))} ${fmtPx(num(b))} ${fmtPx(num(c))} ${fmtPx(num(d))}`;
         const rowHtml = rows.map((row) => `
