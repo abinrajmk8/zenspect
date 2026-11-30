@@ -37,6 +37,6 @@ web-ext sign --source-dir . --channel unlisted \
   --ignore-files 'tests/**' 'docs/**' 'design-system/**' '.agents/**' 'README.md'
 ```
 
-For a public AMO listing, submit with `--channel listed`. A first listing needs an AMO metadata JSON file with an English summary, a Firefox extension category, and a declared license. Choose and document the project's license before creating that metadata or submitting the listing. Mozilla reviews submissions, so a signed package does not mean a public listing is already approved.
+For a public AMO listing, submit with `--channel listed`. A first listing needs an AMO metadata JSON file with an English summary, a Firefox extension category, and the project's license (`MIT`). Mozilla reviews submissions, so a signed package does not mean a public listing is already approved.
 
 Create release tags only after the release commits are on `main`. The manifest version is the extension package version; use a tag such as `v1` to identify the first release line.

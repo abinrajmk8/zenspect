@@ -70,4 +70,4 @@ node --test
 
 ## License
 
-This repository does not currently include a license. Contact the maintainer before reusing or redistributing the code.
+ZenSpect is licensed under the [MIT License](LICENSE).
