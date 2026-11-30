@@ -95,14 +95,14 @@
         const layoutRows = /^(inline-)?(flex|grid)$/.test(cs.display)
           ? `<div class="tip-row"><span class="tip-k">layout</span><span class="tip-v"><span class="txt">${cs.display} · ${el.children.length} items · gap ${esc(cs.gap)}</span></span></div>`
           : "";
-        const createsStackingContext = (node) => {
-          for (let current = node; current && current !== document.documentElement; current = current.parentElement) {
-            const style = getComputedStyle(current);
-            if ((style.position !== "static" && style.zIndex !== "auto") || style.position === "fixed" || style.position === "sticky" || Number(style.opacity) < 1 || style.transform !== "none" || style.filter !== "none" || style.isolation === "isolate" || style.contain.includes("paint")) return true;
-          }
-          return false;
-        };
-        const zIndex = `${cs.zIndex}${createsStackingContext(el) ? " · stacking context" : ""}`;
+        const parentDisplay = el.parentElement ? getComputedStyle(el.parentElement).display : "";
+        const isFlexOrGridItem = /^(inline-)?(flex|grid)$/.test(parentDisplay);
+        const createsStackingContext = cs.position === "fixed" || cs.position === "sticky" ||
+          (cs.position !== "static" && cs.zIndex !== "auto") ||
+          (isFlexOrGridItem && cs.zIndex !== "auto") ||
+          Number(cs.opacity) < 1 || cs.transform !== "none" || cs.filter !== "none" ||
+          cs.isolation === "isolate" || cs.contain.includes("paint");
+        const zIndex = `${cs.zIndex}${createsStackingContext ? " · stacking context" : ""}`;
         const spacing = (a, b, c, d) => `${fmtPx(num(a))} ${fmtPx(num(b))} ${fmtPx(num(c))} ${fmtPx(num(d))}`;
         const rowHtml = rows.map((row) => `
           <div class="tip-row">

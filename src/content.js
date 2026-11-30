@@ -198,7 +198,12 @@
   const onKeyDown = (e) => {
     if (e.key === "Alt" && !altHeld) {
       altHeld = true;
-      if (pinnedEl && activeEl && !paused) overlay.draw(activeEl, { isPinned: true, showBoxModel: false, showTooltip: false, showGuides: true });
+      if (activeEl && !paused) overlay.draw(activeEl, {
+        isPinned: Boolean(pinnedEl),
+        showBoxModel: !pinnedEl,
+        showTooltip: !pinnedEl,
+        showGuides: true
+      });
     }
     if (e.key === "Escape") {
       if (pinnedEl) {
