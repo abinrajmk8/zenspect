@@ -196,10 +196,10 @@
         ...[...inline].map(([property, edit]) => ({ property, value: edit.value, source: "Inline preview" })),
         ...[...matched.values()].map((edit) => ({ property: edit.property, value: edit.value, source: edit.fallback ? "Inline override" : edit.selector }))
       ];
-      bodyEl.innerHTML = `<div class="audit-view"><div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>Changes</span></div><div class="audit-summary">Temporary CSS edits for ${escapeHtml(el ? getSelector(el) : "the selected element")}.</div>${entries.length ? `<div class="change-list">${entries.map((entry) => `<div class="change-entry"><code>${escapeHtml(entry.property)}: ${escapeHtml(entry.value)};</code><small>${escapeHtml(entry.source)}</small></div>`).join("")}</div><div class="audit-actions"><button id="act-save-overrides" class="btn-primary">Save for this page</button><button id="act-reset-all-changes" class="btn-secondary">Reset changes</button><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>` : `<div class="source-empty">No CSS edits have been made for this element yet.</div><div class="audit-actions"><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>`}</div>`;
+      const scope = `${location.origin}${location.pathname}`;
+      bodyEl.innerHTML = `<div class="audit-view"><div class="file-tree-toolbar"><button id="act-back-inspect" class="btn-secondary">← Inspect</button><span>Changes</span></div><div class="audit-summary">Temporary CSS edits for ${escapeHtml(el ? getSelector(el) : "the selected element")}.</div><div class="override-scope">Saved overrides apply to <code>${escapeHtml(scope)}</code> on future visits and stay in this browser.</div>${entries.length ? `<div class="change-list">${entries.map((entry) => `<div class="change-entry"><code>${escapeHtml(entry.property)}: ${escapeHtml(entry.value)};</code><small>${escapeHtml(entry.source)}</small></div>`).join("")}</div><div class="audit-actions"><button id="act-save-overrides" class="btn-primary">Save for this page</button><button id="act-reset-all-changes" class="btn-secondary">Reset changes</button><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>` : `<div class="source-empty">No CSS edits have been made for this element yet.</div><div class="audit-actions"><button id="act-remove-saved-overrides" class="btn-secondary">Remove saved overrides</button></div>`}</div>`;
       shadow.getElementById("act-back-inspect")?.addEventListener("click", () => { viewMode = "inspect"; renderInspect(el, isPinned); });
       const store = (typeof browser !== "undefined" && browser.storage?.local) || null;
-      const scope = `${location.origin}${location.pathname}`;
       const selector = el ? getUniqueSelector(el) : "";
       shadow.getElementById("act-save-overrides")?.addEventListener("click", async () => {
         if (!store || !el || !selector) { showToast("Extension storage is unavailable."); return; }
@@ -216,17 +216,33 @@
             priority: ruleEdit?.fallback ? ruleEdit.fallbackOriginalPriority : original?.priority ?? el.style.getPropertyPriority(property)
           };
         }
-        const saved = await store.get(SAVED_OVERRIDES_KEY).catch(() => ({}));
+        let saved;
+        try {
+          saved = await store.get(SAVED_OVERRIDES_KEY);
+        } catch {
+          showToast("Could not read saved overrides. Try again.");
+          return;
+        }
         const all = saved[SAVED_OVERRIDES_KEY] || {};
         const pageRules = (all[scope] || []).filter((entry) => entry.selector !== selector);
         pageRules.push({ selector, styles, originalStyles });
         all[scope] = pageRules;
-        await store.set({ [SAVED_OVERRIDES_KEY]: all }).catch(() => {});
-        showToast("Overrides saved for this page.");
+        try {
+          await store.set({ [SAVED_OVERRIDES_KEY]: all });
+          showToast(`Overrides saved for ${location.pathname}.`);
+        } catch {
+          showToast("Could not save overrides. Try again.");
+        }
       });
       shadow.getElementById("act-remove-saved-overrides")?.addEventListener("click", async () => {
-        if (!store || !selector) return;
-        const saved = await store.get(SAVED_OVERRIDES_KEY).catch(() => ({}));
+        if (!store || !selector) { showToast("Extension storage is unavailable."); return; }
+        let saved;
+        try {
+          saved = await store.get(SAVED_OVERRIDES_KEY);
+        } catch {
+          showToast("Could not read saved overrides. Try again.");
+          return;
+        }
         const all = saved[SAVED_OVERRIDES_KEY] || {};
         const entry = (all[scope] || []).find((item) => item.selector === selector);
         for (const [property, original] of Object.entries(entry?.originalStyles || {})) {
@@ -234,9 +250,13 @@
           else el.style.removeProperty(property);
         }
         all[scope] = (all[scope] || []).filter((entry) => entry.selector !== selector);
-        await store.set({ [SAVED_OVERRIDES_KEY]: all }).catch(() => {});
         handlers.onStyleChange?.(el);
-        showToast("Saved overrides removed.");
+        try {
+          await store.set({ [SAVED_OVERRIDES_KEY]: all });
+          showToast("Saved overrides removed.");
+        } catch {
+          showToast("Could not remove saved overrides. Try again.");
+        }
       });
       shadow.getElementById("act-reset-all-changes")?.addEventListener("click", () => {
         for (const edit of inline.values()) {
@@ -449,13 +469,13 @@
         ${canLoadRules ? `<div class="matched-filters">
           <input id="matched-search" type="search" placeholder="Search selectors, properties, values…" aria-label="Search matched CSS rules">
           <div class="matched-filter-row">
-            <label>Impact<select id="matched-impact"><option value="all">All rules</option><option value="true">Effective</option><option value="false">Not affecting</option></select></label>
+            <label>Rule status<select id="matched-impact"><option value="all">All rules</option><option value="true">Affects element</option><option value="false">Overridden or inactive</option></select></label>
             <details class="category-filter"><summary>Categories <span>(select any)</span></summary><div class="category-options">${[["fonts", "Fonts & text"], ["layout", "Layout"], ["colors", "Colors"], ["spacing", "Spacing & sizing"], ["effects", "Borders & effects"], ["other", "Other"]].map(([value, label]) => `<label><input type="checkbox" value="${value}">${label}</label>`).join("")}</div></details>
           </div>
           <details class="state-filter"><summary>States <span>(select any)</span></summary><div class="state-options"><label><input type="checkbox" value="base">Base</label>${states.map((state) => `<label><input type="checkbox" value="${state}">${stateLabel(state)}</label>`).join("")}</div></details>
           <div class="matched-result-count" id="matched-result-count"></div>
         </div>
-        <div class="matched-rules-note">Effective status is estimated from active matches, importance, specificity, and source order.</div>
+        <div class="matched-rules-note">Rule status is estimated from active styles, importance, specificity, and source order.</div>
         <div class="css-edit-actions"><button id="act-copy-rule-changes" ${ruleChanges.size ? "" : "disabled"}>Copy Changes</button><button id="act-reset-rule-changes" ${ruleChanges.size ? "" : "disabled"}>Reset</button></div>
         <div class="matched-rules" id="matched-rules">${rulesMarkup}</div>
         ${result.inaccessibleStylesheets ? `<div class="source-empty">${result.inaccessibleStylesheets} stylesheet(s) are inaccessible to this extension.</div>` : ""}` : `<div class="source-empty">${el ? "Pin this element to load its CSS rules and filters." : "Inspect or pin an element first to see its matched CSS rules."}</div>`}
@@ -567,7 +587,10 @@
         output.className = "css-value";
         output.dataset.cssEdit = property;
         output.dataset.cssRuleIndex = String(ruleIndex);
-        output.title = "Click to edit";
+        output.setAttribute("role", "button");
+        output.setAttribute("tabindex", "0");
+        output.setAttribute("aria-label", `Edit ${property}, currently ${value}`);
+        output.title = `Edit ${property}`;
         output.textContent = value;
         input.replaceWith(output);
         if (priority) {
@@ -579,6 +602,12 @@
           line?.querySelector(".css-important")?.remove();
         }
         output.addEventListener("click", () => startRuleEdit(output));
+        output.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            startRuleEdit(output);
+          }
+        });
       };
       const startRuleEdit = (valueEl) => {
         const property = valueEl.dataset.cssEdit;
@@ -616,8 +645,9 @@
         const applyValue = () => {
           const value = input.value.trim();
           const valid = value && (property.startsWith("--") || CSS.supports(property, value));
-          if (!valid) { input.classList.add("invalid"); return false; }
+          if (!valid) { input.classList.add("invalid"); input.setAttribute("aria-invalid", "true"); return false; }
           input.classList.remove("invalid");
+          input.setAttribute("aria-invalid", "false");
           if (!record) {
             record = {
               selector: rule.selector,
@@ -698,7 +728,12 @@
         input.addEventListener("blur", () => {
           if (finished) return;
           finished = true;
-          if (input.classList.contains("invalid")) input.value = record?.value || initialValue;
+          if (input.classList.contains("invalid")) {
+            input.value = record?.value || initialValue;
+            setStatus(`Invalid value for ${property}. The previous valid value was kept.`);
+          } else {
+            setStatus("CSS preview updated. Open Changes to save it for future visits or reset it.");
+          }
           const current = ruleChanges.get(key);
           const finalValue = current?.fallback ? el.style.getPropertyValue(property) : current?.style.getPropertyValue(property);
           const finalPriority = current?.fallback ? el.style.getPropertyPriority(property) : current?.style.getPropertyPriority(property);
@@ -710,6 +745,12 @@
       };
       bodyEl.querySelectorAll(".matched-code [data-css-rule-index]").forEach((valueEl) => {
         valueEl.addEventListener("click", () => startRuleEdit(valueEl));
+        valueEl.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            startRuleEdit(valueEl);
+          }
+        });
       });
       copyRuleChanges?.addEventListener("mousedown", (event) => event.preventDefault());
       resetRuleChanges?.addEventListener("mousedown", (event) => event.preventDefault());
@@ -898,7 +939,7 @@
       const displayOptions = ["block", "inline", "flex", "inline-flex", "grid", "inline-grid"];
       if (!displayOptions.includes(cs.display)) displayOptions.push(cs.display);
       const displayMarkup = displayOptions.map((value) => `<option value="${value}" ${value === cs.display ? "selected" : ""}>${value}</option>`).join("");
-      const boxValue = (property, value) => `<span class="bm-value" data-css-edit="${property}" title="Click to edit">${value}px</span>`;
+      const boxValue = (property, value) => `<span class="bm-value" data-css-edit="${property}" role="button" tabindex="0" aria-label="Edit ${property}, currently ${value} pixels" title="Edit ${property}">${value}px</span>`;
 
       bodyEl.innerHTML = `
         <div>
@@ -908,27 +949,31 @@
             ${isPinned ? `<span class="pin-chip">Pinned</span>` : ""}
           </div>
           ${reactName ? `<div class="react-pill">⚛ ${escapeHtml(reactName)}</div>` : ""}
-          <div class="action-row">
+          <div class="action-row primary-actions">
             <button id="act-copy-css" class="btn-primary">Copy CSS</button>
             <button id="act-parent" class="btn-secondary" ${!canParent ? "disabled" : ""}>↑ Parent</button>
-            <button id="act-file-tree" class="btn-secondary">File Tree</button>
-            <button id="act-matched-css" class="btn-secondary">CSS Rules</button>
             ${isPinned ? `<button id="act-unpin" class="btn-secondary">Unpin</button>` : ""}
           </div>
-          <div class="action-row audit-nav">
-            <button id="act-changes" class="btn-secondary">Changes</button>
-            <button id="act-forced-states" class="btn-secondary">:hov States</button>
-          </div>
-          <div class="action-row audit-nav">
-            <button id="act-audit-colors" class="btn-secondary">Colors</button>
-            <button id="act-audit-fonts" class="btn-secondary">Fonts</button>
-            <button id="act-audit-assets" class="btn-secondary">Assets</button>
-          </div>
-          <div class="action-row audit-nav">
-            <button id="act-audit-accessibility" class="btn-secondary">Accessibility</button>
-            <button id="act-audit-overview" class="btn-secondary">CSS Overview</button>
-            <button id="act-audit-animations" class="btn-secondary">Animations</button>
-          </div>
+          <details class="tool-group">
+            <summary>Element tools</summary>
+            <div class="action-row">
+              <button id="act-file-tree" class="btn-secondary">Component source</button>
+              <button id="act-matched-css" class="btn-secondary">Matched CSS</button>
+              <button id="act-changes" class="btn-secondary">Changes</button>
+              <button id="act-forced-states" class="btn-secondary">Element states</button>
+            </div>
+          </details>
+          <details class="tool-group">
+            <summary>Page audits</summary>
+            <div class="action-row">
+              <button id="act-audit-colors" class="btn-secondary">Colors</button>
+              <button id="act-audit-fonts" class="btn-secondary">Fonts</button>
+              <button id="act-audit-assets" class="btn-secondary">Assets</button>
+              <button id="act-audit-accessibility" class="btn-secondary">Accessibility</button>
+              <button id="act-audit-overview" class="btn-secondary">CSS overview</button>
+              <button id="act-audit-animations" class="btn-secondary">Animations</button>
+            </div>
+          </details>
         </div>
 
         ${section("typography", "Typography", `
@@ -1134,9 +1179,11 @@
         const value = input.value.trim();
         if (!value || !CSS.supports(property, value)) {
           input.classList.add("invalid");
+          input.setAttribute("aria-invalid", "true");
           return;
         }
         input.classList.remove("invalid");
+        input.setAttribute("aria-invalid", "false");
         let edit = changes.get(property);
         if (!edit) {
           const inlineProperties = property === "padding" || property === "margin"
@@ -1161,13 +1208,14 @@
       };
 
       bodyEl.querySelectorAll("[data-css-edit]").forEach((valueEl) => {
-        valueEl.addEventListener("click", () => {
+        const startEdit = () => {
           if (valueEl.querySelector("input")) return;
           const input = document.createElement("input");
           input.type = "text";
           input.className = "css-editor";
           input.value = valueEl.textContent.trim();
           input.dataset.editProperty = valueEl.dataset.cssEdit;
+          input.setAttribute("aria-label", `Edit ${valueEl.dataset.cssEdit}`);
           valueEl.replaceWith(input);
           input.addEventListener("input", () => applyEdit(input));
           input.addEventListener("keydown", (event) => {
@@ -1184,10 +1232,22 @@
             }
           });
           input.addEventListener("blur", () => {
+            if (input.classList.contains("invalid")) {
+              setStatus(`Invalid value for ${input.dataset.editProperty}. The previous valid value was kept.`);
+            } else {
+              setStatus("CSS preview updated. Open Changes to save it for future visits or reset it.");
+            }
             renderInspect(el, isPinned);
           });
           input.focus();
           input.select();
+        };
+        valueEl.addEventListener("click", startEdit);
+        valueEl.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            startEdit();
+          }
         });
       });
 

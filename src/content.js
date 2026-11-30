@@ -59,7 +59,7 @@
       </div>
       <div id="body"></div>
       <div class="footer">
-        <span id="status-txt">Hover to inspect, click to pin.</span>
+        <span id="status-txt" role="status" aria-live="polite" aria-atomic="true">Hover to inspect, click to pin.</span>
         <a class="repo-link" href="https://github.com/abinrajmk8/zenspect" target="_blank" rel="noreferrer" title="ZenSpect repository on GitHub">abinrajmk8/</a>
       </div>
       <div class="rz rz-w" data-dir="w"></div>
@@ -69,7 +69,7 @@
       <div class="rz rz-se" data-dir="se" title="Drag to resize · double-click to reset"></div>
     </div>
     <button id="mini-toggle" aria-label="Restore ZenSpect" title="Restore ZenSpect"><img class="mini-logo" alt="" /></button>
-    <div id="toast" class="toast"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
   `;
 
   const overlay = window.__ZenSpect.createOverlay(shadow);

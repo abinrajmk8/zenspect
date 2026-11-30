@@ -337,6 +337,14 @@
 
     .action-row { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
     .audit-nav { margin-top: 7px; }
+    .primary-actions { margin-top: 12px; }
+    .tool-group { margin-top: 8px; border-top: 1px solid var(--border-subtle); }
+    .tool-group summary { display: flex; align-items: center; justify-content: space-between; padding: 8px 2px 5px; color: var(--text-muted); cursor: pointer; font-size: 11px; font-weight: 600; list-style: none; }
+    .tool-group summary::-webkit-details-marker { display: none; }
+    .tool-group summary::after { content: "+"; color: var(--text-muted); font-size: 14px; font-weight: 400; }
+    .tool-group[open] summary::after { content: "−"; }
+    .tool-group .action-row { margin: 2px 0 10px; gap: 6px; }
+    .tool-group .btn-secondary { font-size: 11px; padding: 5px 8px; }
     .btn-primary {
       background: var(--accent); color: var(--accent-fg); border: none; border-radius: 9px;
       padding: 7px 14px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
@@ -351,6 +359,7 @@
     }
     .btn-secondary:hover:not(:disabled) { background: var(--btn-hover); border-color: var(--accent); }
     .btn-secondary:disabled { opacity: 0.4; cursor: not-allowed; }
+    button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
     .sec-title {
       display: flex; align-items: center; gap: 8px;
@@ -419,8 +428,9 @@
       padding: 6px; margin-top: 4px; border-radius: 6px; font-weight: 600;
     }
     .bm-mid { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-    .bm-value { display: inline-flex; align-items: center; border-radius: 3px; padding: 0 2px; cursor: text; font: inherit; font-variant-numeric: tabular-nums; }
+    .bm-value { display: inline-flex; align-items: center; border-radius: 3px; padding: 0 2px; cursor: text; font: inherit; font-variant-numeric: tabular-nums; text-decoration: underline dotted var(--text-muted); text-underline-offset: 3px; }
     .bm-value:hover { color: var(--accent); background: var(--btn-hover); }
+    .bm-value:focus-visible, .css-value[data-css-edit]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
 
     .layout-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 9px; }
     .layout-kind { padding: 2px 7px; border: 1px solid var(--border); border-radius: 99px; color: var(--accent); font-size: 10px; font-weight: 650; }
@@ -490,7 +500,7 @@
     .css-property { color: #202124; }
     .css-punctuation { color: #5f6368; }
     .css-value { color: #1a1aa6; }
-    .css-value[data-css-edit] { cursor: pointer; border-radius: 2px; }
+    .css-value[data-css-edit] { cursor: pointer; border-radius: 2px; text-decoration: underline dotted currentColor; text-underline-offset: 3px; }
     .css-value[data-css-edit]:hover { background: rgba(96, 165, 250, 0.16); }
     :host([data-theme="black"]) #hover-pill .tip-dim i,
     :host([data-theme="black"]) #hover-pill .tip-k { color: #d4d4d4; }
@@ -514,6 +524,8 @@
     .css-edit-actions { display: flex; gap: 8px; margin-top: 10px; }
     .css-edit-actions button { background: transparent; border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 11px; cursor: pointer; }
     .css-edit-actions button:disabled { opacity: .45; cursor: default; }
+    .override-scope { margin: 8px 0 12px; color: var(--text-muted); font-size: 10px; line-height: 1.5; overflow-wrap: anywhere; }
+    .override-scope code { color: var(--text); font: 10px var(--font-mono); }
     .new-rule-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px; }
     .new-rule-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--text-muted); font-size: 10px; }
     .new-rule-field input { width: 100%; min-width: 0; padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px; outline: 0; background: var(--bg-solid); color: var(--text); font: 11px var(--font-mono); }
@@ -554,6 +566,7 @@
       font-size: 11px;
       color: var(--text-muted);
     }
+    #status-txt { min-width: 0; overflow-wrap: anywhere; }
     .repo-link { color: inherit; text-decoration: none; }
     .repo-link:hover { color: var(--text); text-decoration: underline; }
 

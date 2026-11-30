@@ -557,7 +557,7 @@
         });
         const canEdit = options.editAll || editable.has(property);
         const ruleAttr = options.ruleIndex === undefined ? "" : ` data-css-rule-index="${options.ruleIndex}"`;
-        const editAttr = canEdit ? ` data-css-edit="${escapeHtml(property)}"${ruleAttr} title="Click to edit"` : "";
+        const editAttr = canEdit ? ` data-css-edit="${escapeHtml(property)}"${ruleAttr} role="button" tabindex="0" aria-label="Edit ${escapeHtml(property)}, currently ${escapeHtml(editableValue.trim())}" title="Edit ${escapeHtml(property)}"` : "";
         content = `${escapeHtml(indent)}<span class="css-property">${escapeHtml(property)}</span><span class="css-punctuation">${escapeHtml(separator)}</span><span class="css-value"${editAttr}>${units}</span>${important ? `<span class="css-important"> !important</span>` : ""}${escapeHtml(semicolon)}`;
       }
       return `<span class="css-line"><span class="css-line-content">${content}</span><button class="css-line-copy" data-copy-css-line="${escapeHtml(line.trim())}" title="Copy this CSS line" aria-label="Copy CSS line">⧉</button></span>`;
