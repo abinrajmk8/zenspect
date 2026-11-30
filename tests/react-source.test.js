@@ -38,6 +38,12 @@ test("reads React's fileName debug source and component props", () => {
   assert.equal(details.props.size, "large");
 });
 
+test("exports the forced pseudo-state utility used by the inspector", () => {
+  const window = {};
+  vm.runInNewContext(source, { window });
+  assert.equal(typeof window.__ZenSpect.utils.forcePseudoStates, "function");
+});
+
 test("finds source locations in webpack development stacks", () => {
   const app = {
     type: { name: "FormPage" },
@@ -152,4 +158,63 @@ test("classifies production builds vs missing React vs library-only", () => {
   assert.equal(loadDetails({ getAttribute: () => null }).status, "no-fiber");
   const lib = { type: { name: "Btn" }, _debugSource: { fileName: "/a/node_modules/ui/Btn.jsx", lineNumber: 1 }, _debugOwner: null };
   assert.equal(loadDetails(reactElement({ type: "b", _debugOwner: lib })).status, "library-only");
+});
+
+test("reads legacy __reactInternalInstance$ fiber keys", () => {
+  const app = {
+    type: { displayName: "LegacyModal" },
+    _source: { filename: "/repo/src/LegacyModal.jsx", line: 12 },
+    _debugOwner: null
+  };
+  const el = { __reactInternalInstance$old: { type: "div", _debugOwner: app }, getAttribute: () => null };
+  const details = loadDetails(el);
+  assert.equal(details.fiberFound, true);
+  assert.equal(details.componentName, "LegacyModal");
+  assert.equal(details.sources[0]?.path, "LegacyModal.jsx");
+  assert.equal(details.sources[0]?.line, 12);
+});
+
+test("unwraps memo/forwardRef components and skips Styled/Box wrappers", () => {
+  const real = { type: { render: { displayName: "FancyInput" } }, _debugOwner: null };
+  const wrapper = { type: { name: "StyledButton" }, _debugOwner: real };
+  const box = { type: { name: "Box" }, _debugOwner: wrapper };
+  const details = loadDetails(reactElement({ type: "input", _debugOwner: box }));
+  assert.equal(details.componentName, "FancyInput");
+
+  const memoized = { type: { type: { name: "MemoCard" } }, _debugOwner: null };
+  assert.equal(loadDetails(reactElement({ type: "div", _debugOwner: memoized })).componentName, "MemoCard");
+});
+
+test("classifies container-only and stack-unparsed diagnostics", () => {
+  const containerEl = { __reactContainer$root: {}, getAttribute: () => null };
+  const containerDetails = loadDetails(containerEl);
+  assert.equal(containerDetails.status, "container-only");
+  assert.equal(containerDetails.diagnostics.reactContainerFound, true);
+
+  const unparsedOwner = {
+    type: { name: "Widget" },
+    _debugStack: "jsxDEV@http://localhost:5173/node_modules/react/jsx-dev-runtime.js:12:4",
+    _debugOwner: null
+  };
+  const unparsed = loadDetails(reactElement({ type: "div", _debugOwner: unparsedOwner }));
+  assert.equal(unparsed.status, "stack-unparsed");
+  assert.equal(unparsed.diagnostics.stackUnparsed, true);
+});
+
+test("deduplicates identical source entries and normalizes Windows/app paths", () => {
+  const dupParent = { _debugSource: { fileName: "C:\\repo\\src\\app\\Button.tsx", lineNumber: 15 }, _debugOwner: null };
+  const dupChild = { _debugSource: { fileName: "C:\\repo\\src\\app\\Button.tsx", lineNumber: 15 }, _debugOwner: dupParent };
+  const details = loadDetails(reactElement({ type: "button", _debugOwner: dupChild }));
+  assert.equal(details.sources.length, 1);
+  assert.equal(details.sources[0].path, "app/Button.tsx");
+});
+
+test("ignores non-primitive values in props peek", () => {
+  const owner = {
+    type: { name: "Panel" },
+    memoizedProps: { variant: { nested: true }, disabled: () => {}, size: 2 },
+    _debugOwner: null
+  };
+  const details = loadDetails(reactElement({ type: "div", _debugOwner: owner }));
+  assert.deepEqual({ ...details.props }, { size: "2" });
 });
