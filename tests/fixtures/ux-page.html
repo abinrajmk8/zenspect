@@ -29,8 +29,14 @@
 
   <script id="ux-inline-map-script"></script>
   <script>
+    const fixtureParams = new URLSearchParams(location.search);
+    if (fixtureParams.has("no-native-sanitizer")) {
+      try { delete window.Sanitizer; } catch (_) {}
+      try { delete Element.prototype.setHTML; } catch (_) {}
+      try { delete ShadowRoot.prototype.setHTML; } catch (_) {}
+    }
     window.__zenspectStorage = {};
-    window.browser = {
+    const fixtureBrowser = {
       runtime: { getURL: (p) => p },
       storage: {
         local: {
@@ -47,6 +53,11 @@
       },
       commands: { async openShortcutSettings() {} }
     };
+    window.browser = fixtureBrowser;
+    if (fixtureParams.has("chrome")) {
+      window.chrome = fixtureBrowser;
+      delete window.browser;
+    }
     Element.prototype.setPointerCapture = () => {};
     Element.prototype.releasePointerCapture = () => {};
 
@@ -76,6 +87,7 @@
       }
     };
   </script>
+  <script src="../../src/browser-compat.js"></script>
   <script src="../../src/utils.js"></script>
   <script src="../../src/styles.js"></script>
   <script src="../../src/overlay.js"></script>
@@ -311,6 +323,19 @@
         assert(movedLeft >= 8 && movedLeft <= window.innerWidth - 56, `mini-toggle out of bounds: ${movedLeft}`);
         mini.click();
         assert(!panel.classList.contains("minimized"), "clean click did not restore panel");
+      });
+
+      await check("Settings shows the browser-specific shortcut location", async () => {
+        click("btn-settings");
+        // renderSettings() awaits storage before it renders, so wait for the
+        // settings view instead of racing the async render.
+        for (let i = 0; i < 20 && !body.textContent.includes("Shortcut:"); i++) await flush();
+        const hint = window.__ZenSpect.env?.shortcutSettingsHint;
+        assert(Boolean(hint), "browser shortcut hint missing");
+        assert(body.textContent.includes("Shortcut:"), "shortcut label missing");
+        assert(body.textContent.includes(hint), `shortcut hint did not include ${hint}`);
+        click("settings-back");
+        await flush();
       });
 
       await check("Audits exclude ZenSpect UI and overview row jumps to element", () => {
