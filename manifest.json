@@ -1,11 +1,15 @@
 {
   "manifest_version": 3,
   "name": "ZenSpect",
-  "version": "1.0.0",
-  "description": "Clean, open-source CSS, box-model & React component inspector for Zen Browser.",
+  "version": "1.1.0",
+  "description": "Clean, open-source CSS, box-model & React component inspector for Chrome, Firefox, and Zen Browser.",
+  "homepage_url": "https://github.com/abinrajmk8/zenspect",
   "icons": {
-    "48": "icons/icon.svg",
-    "96": "icons/icon.svg"
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "96": "icons/icon-96.png",
+    "128": "icons/icon-128.png"
   },
   "permissions": [
     "activeTab",
@@ -14,7 +18,13 @@
   ],
   "action": {
     "default_title": "Toggle ZenSpect (Alt+Shift+Z)",
-    "default_icon": "icons/icon.svg"
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "96": "icons/icon-96.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "commands": {
     "toggle-inspector": {
