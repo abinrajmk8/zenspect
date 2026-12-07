@@ -2,7 +2,7 @@
   window.__ZenSpect = window.__ZenSpect || {};
 
   window.__ZenSpect.createOverlay = (shadow) => {
-    const { num, fmtPx, rgbToHex, getSelector, getContrast, getTooltipRows, normalizePinnedOutlineSettings } = window.__ZenSpect.utils;
+    const { num, fmtPx, rgbToHex, getSelector, getContrast, getTooltipRows, normalizePinnedOutlineSettings, setSafeMarkup } = window.__ZenSpect.utils;
 
     const ovMargin = shadow.getElementById("ov-margin");
     const ovBorder = shadow.getElementById("ov-border");
@@ -14,25 +14,7 @@
     const measureGuides = shadow.getElementById("measure-guides");
     let pinnedOutline = normalizePinnedOutlineSettings();
 
-    const createMarkupSanitizer = () => new Sanitizer({
-          elements: [
-            "a", "article", "b", "br", "button", "code", "details", "div", "h3", "header", "i", "img",
-            "input", "label", "li", "option", "output", "pre", "section", "select", "small", "span",
-            "strong", "summary", "ul",
-            { name: "svg", namespace: "http://www.w3.org/2000/svg", attributes: ["viewBox"] },
-            { name: "path", namespace: "http://www.w3.org/2000/svg", attributes: ["d"] },
-            { name: "circle", namespace: "http://www.w3.org/2000/svg", attributes: ["cx", "cy", "r"] },
-            { name: "rect", namespace: "http://www.w3.org/2000/svg", attributes: ["x", "y", "rx"] }
-          ],
-          attributes: [
-            "alt", "aria-atomic", "aria-expanded", "aria-hidden", "aria-label", "aria-live", "aria-pressed",
-            "autocomplete", "charset", "checked", "class", "disabled", "height", "href", "id", "loading",
-            "max", "min", "name", "placeholder", "referrerpolicy", "rel", "role", "selected", "spellcheck",
-            "src", "step", "style", "tabindex", "target", "title", "type", "value", "width",
-          ]
-        });
-    const markupSanitizer = createMarkupSanitizer();
-    const setMarkup = (target, markup) => target.setHTML(markup, { sanitizer: markupSanitizer });
+    const setMarkup = (target, markup) => setSafeMarkup(target, markup);
     const clearGuides = () => measureGuides.replaceChildren();
     const setGuides = (x, y1, y2, left, midY, right, labelY, verticalLabel, horizontalLabel) => {
       const line = (x1, yStart, x2, yEnd) => {

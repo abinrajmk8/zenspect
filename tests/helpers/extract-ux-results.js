@@ -19,6 +19,7 @@ const titles = [
   "React File Tree renders call tree, props peek, and preview container",
   "Panel resize clamps width, persists size, and double-click resets",
   "Minimized floating button drags without triggering restore",
+  "Settings shows the browser-specific shortcut location",
   "Audits exclude ZenSpect UI and overview row jumps to element",
   "Two-stage Escape unpins first then closes inspector"
 ];

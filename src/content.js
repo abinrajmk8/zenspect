@@ -1,24 +1,6 @@
 (() => {
   const HOST_ID = "zenspect-root";
-const createMarkupSanitizer = () => new Sanitizer({
-    elements: [
-      "a", "article", "b", "br", "button", "code", "details", "div", "h3", "header", "i", "img",
-      "input", "label", "li", "option", "output", "pre", "section", "select", "small", "span",
-      "strong", "summary", "ul",
-      { name: "svg", namespace: "http://www.w3.org/2000/svg", attributes: ["viewBox"] },
-      { name: "path", namespace: "http://www.w3.org/2000/svg", attributes: ["d"] },
-      { name: "circle", namespace: "http://www.w3.org/2000/svg", attributes: ["cx", "cy", "r"] },
-      { name: "rect", namespace: "http://www.w3.org/2000/svg", attributes: ["x", "y", "rx"] }
-    ],
-    attributes: [
-      "alt", "aria-atomic", "aria-expanded", "aria-hidden", "aria-label", "aria-live", "aria-pressed",
-      "autocomplete", "charset", "checked", "class", "disabled", "height", "href", "id", "loading",
-      "max", "min", "name", "placeholder", "referrerpolicy", "rel", "role", "selected", "spellcheck",
-      "src", "step", "style", "tabindex", "target", "title", "type", "value", "width",
-    ]
-  });
-  const markupSanitizer = createMarkupSanitizer();
-  const setMarkup = (target, markup) => target.setHTML(markup, { sanitizer: markupSanitizer });
+  const setMarkup = (target, markup) => window.__ZenSpect.utils.setSafeMarkup(target, markup);
   if (document.getElementById(HOST_ID)) {
     window.__ZenSpect?.destroy?.();
     return;

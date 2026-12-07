@@ -43,4 +43,24 @@ The fixtures need Zen headless mode and Tesseract OCR. They render their case re
    ZENSPECT_UX_RESULTS=/tmp/zenspect-ux.json node --test --test-reporter=spec tests/ux-browser.test.js
    ```
 
+4. Run the same UX suite in headless Chrome. This exercises the `chrome.*` compatibility layer and the fallback markup sanitizer used by older Chromium builds:
+
+   ```sh
+   node tests/helpers/capture-chrome-ux.mjs /tmp/zenspect-chrome-ux.json
+   ZENSPECT_CHROME_UX_RESULTS=/tmp/zenspect-chrome-ux.json node --test --test-reporter=spec tests/chrome-ui.test.js
+   ```
+
+   Set `CHROME_BIN=/path/to/chrome` if `google-chrome` is not on `PATH`.
+
+5. Run the real Chrome extension end-to-end check. It builds `dist/chrome`, loads it through the DevTools `Extensions.loadUnpacked` command, triggers the toolbar action on a local HTTP page, and verifies the background service worker injects a working panel:
+
+   ```sh
+   node tests/helpers/chrome-extension-e2e.mjs /tmp/zenspect-chrome-e2e.json
+   node --test --test-reporter=spec tests/chrome-extension.test.js
+   ```
+
+   This needs Chrome/Chromium 126+ because branded Chrome builds no longer honor `--load-extension`. The helper uses `--remote-debugging-pipe` and `--enable-unsafe-extension-debugging`. It skips automatically when Chrome is unavailable or too old.
+
+`node --test` runs the Chrome compatibility, UX, and extension end-to-end suites automatically when Chrome is available. Set `ZENSPECT_CHROME_UX_RESULTS` or `ZENSPECT_CHROME_COMPAT_RESULTS` to reuse results captured earlier instead of launching Chrome again.
+
 Use a fresh profile and screenshot path for each run. The browser UI and UX suites cover onboarding, hover/pin/Escape flows, viewport pill clamping, React component/source map preview, parent traversal, panel click/drag/resize/minimize-drag, settings, pseudo states, box-model zone hover, layout & CSS rule editing/filtering, audits, saved overrides, animations, and teardown.

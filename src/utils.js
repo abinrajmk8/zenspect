@@ -4,6 +4,123 @@
   const num = (v) => parseFloat(v) || 0;
   const fmtPx = (n) => (Number.isInteger(n) ? `${n}` : n.toFixed(1).replace(/\.0$/, ""));
 
+  // Markup used by the inspector UI is sanitized with the HTML Sanitizer API
+  // where available (Firefox 148+, recent Chrome). Older Chromium builds do
+  // not expose `Sanitizer`, so keep an allowlist-based fallback that builds
+  // trusted DOM nodes from the same configuration.
+  const MARKUP_SVG_NS = "http://www.w3.org/2000/svg";
+  const MARKUP_ELEMENT_CONFIG = [
+    "a", "article", "b", "br", "button", "code", "details", "div", "h3", "header", "i", "img",
+    "input", "label", "li", "option", "output", "pre", "section", "select", "small", "span",
+    "strong", "summary", "ul",
+    { name: "svg", namespace: MARKUP_SVG_NS, attributes: ["viewBox"] },
+    { name: "path", namespace: MARKUP_SVG_NS, attributes: ["d"] },
+    { name: "circle", namespace: MARKUP_SVG_NS, attributes: ["cx", "cy", "r"] },
+    { name: "rect", namespace: MARKUP_SVG_NS, attributes: ["x", "y", "rx"] }
+  ];
+  const MARKUP_ATTRIBUTE_CONFIG = [
+    "alt", "aria-atomic", "aria-expanded", "aria-hidden", "aria-label", "aria-live", "aria-pressed",
+    "autocomplete", "charset", "checked", "class", "cx", "cy", "d", "disabled", "height", "href", "id", "loading",
+    "max", "min", "name", "open", "placeholder", "r", "referrerpolicy", "rel", "role", "rx", "selected", "spellcheck",
+    "src", "step", "style", "tabindex", "target", "title", "type", "value", "viewbox", "width", "x", "y"
+  ];
+  const MARKUP_ALLOWED_ELEMENTS = new Set(
+    MARKUP_ELEMENT_CONFIG.map((entry) => (typeof entry === "string" ? entry : entry.name))
+  );
+  const MARKUP_ALLOWED_ATTRIBUTES = new Set(MARKUP_ATTRIBUTE_CONFIG);
+  const MARKUP_URL_ATTRIBUTES = new Set(["href", "src"]);
+  const isSafeMarkupUrl = (value) => {
+    const url = String(value).trim();
+    if (!url) return true;
+    if (/^data:image\//i.test(url)) return true;
+    if (/^data:/i.test(url)) return false;
+    return !/^(?:javascript|vbscript|file):/i.test(url);
+  };
+  const safeStyleAttribute = (value) => String(value)
+    .replace(/javascript\s*:/gi, "")
+    .replace(/expression\s*\(/gi, "")
+    .replace(/url\s*\(\s*['"]?\s*(?:javascript|vbscript|data:text\/html)/gi, "url(");
+
+  let markupSanitizer;
+  const getMarkupSanitizer = () => {
+    if (markupSanitizer !== undefined) return markupSanitizer;
+    try {
+      markupSanitizer = typeof Sanitizer === "function"
+        ? new Sanitizer({ elements: MARKUP_ELEMENT_CONFIG, attributes: MARKUP_ATTRIBUTE_CONFIG })
+        : null;
+    } catch (_) {
+      markupSanitizer = null;
+    }
+    return markupSanitizer;
+  };
+
+  const sanitizeMarkupNode = (node, doc, inSvg = false) => {
+    if (node.nodeType === 3) return doc.createTextNode(node.nodeValue);
+    if (node.nodeType !== 1) return null;
+    const tag = String(node.localName || node.nodeName).toLowerCase();
+    if (!MARKUP_ALLOWED_ELEMENTS.has(tag)) return null;
+    const isSvg = inSvg || node.namespaceURI === MARKUP_SVG_NS || tag === "svg";
+    const clone = isSvg ? doc.createElementNS(MARKUP_SVG_NS, node.localName || tag) : doc.createElement(tag);
+    for (const attribute of Array.from(node.attributes || [])) {
+      const name = attribute.name.toLowerCase();
+      // data-* drives panel behavior and aria-* carries accessibility state;
+      // neither can execute script, so the native sanitizer keeps them too.
+      if (!MARKUP_ALLOWED_ATTRIBUTES.has(name) && !name.startsWith("data-") && !name.startsWith("aria-")) continue;
+      if (MARKUP_URL_ATTRIBUTES.has(name) && !isSafeMarkupUrl(attribute.value)) continue;
+      clone.setAttribute(attribute.name, name === "style" ? safeStyleAttribute(attribute.value) : attribute.value);
+    }
+    for (const child of Array.from(node.childNodes || [])) {
+      const safeChild = sanitizeMarkupNode(child, doc, isSvg);
+      if (safeChild) clone.appendChild(safeChild);
+    }
+    return clone;
+  };
+
+  // The native sanitizer enforces element/attribute allowlists but does not
+  // inspect CSS declaration values. Harden style and URL attributes after it
+  // runs so native and fallback paths enforce the same rules.
+  const hardenSanitizedMarkup = (target) => {
+    if (typeof target.querySelectorAll !== "function") return target;
+    for (const node of Array.from(target.querySelectorAll("[style]"))) {
+      const current = node.getAttribute("style") || "";
+      const safe = safeStyleAttribute(current);
+      if (safe !== current) node.setAttribute("style", safe);
+    }
+    for (const node of Array.from(target.querySelectorAll("a[href], img[src]"))) {
+      for (const name of MARKUP_URL_ATTRIBUTES) {
+        const value = node.getAttribute(name);
+        if (value !== null && !isSafeMarkupUrl(value)) node.removeAttribute(name);
+      }
+    }
+    return target;
+  };
+
+  const setSafeMarkup = (target, markup) => {
+    if (!target) return target;
+    const text = String(markup);
+    const sanitizer = getMarkupSanitizer();
+    // Only use setHTML when we can pass our own allowlist. Without it the
+    // browser's default sanitizer may drop UI elements such as <button>.
+    if (sanitizer && typeof target.setHTML === "function") {
+      try {
+        target.setHTML(text, { sanitizer });
+        return hardenSanitizedMarkup(target);
+      } catch (_) {
+        // Fall through to the DOM-based sanitizer for older engines.
+      }
+    }
+    const doc = target.ownerDocument || document;
+    const template = doc.createElement("template");
+    template.innerHTML = text;
+    const fragment = doc.createDocumentFragment();
+    for (const child of Array.from(template.content.childNodes)) {
+      const safeChild = sanitizeMarkupNode(child, doc);
+      if (safeChild) fragment.appendChild(safeChild);
+    }
+    target.replaceChildren(fragment);
+    return target;
+  };
+
   const normalizePinnedOutlineSettings = (settings = {}) => {
     if (!settings || typeof settings !== "object") settings = {};
     const thickness = Number(settings.thickness);
@@ -877,6 +994,7 @@
   window.__ZenSpect.utils = {
     num,
     fmtPx,
+    setSafeMarkup,
     normalizePinnedOutlineSettings,
     rgbToHex,
     getContrast,
