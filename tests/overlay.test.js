@@ -40,7 +40,8 @@ function createOverlay() {
     getSelector: () => "div.card",
     getContrast: () => ({ ratio: "7.00", level: "AAA" }),
     getTooltipRows: () => [{ key: "color", text: "#000000", full: "#000000", swatch: "" }],
-    normalizePinnedOutlineSettings: (settings = {}) => ({ enabled: true, color: "#ffffff", thickness: 1, opacity: 92, ...settings })
+    normalizePinnedOutlineSettings: (settings = {}) => ({ enabled: true, color: "#ffffff", thickness: 1, opacity: 92, ...settings }),
+    setSafeMarkup: (target, markup) => target.setHTML(markup)
   };
   const context = {
     window: { innerWidth: 800, innerHeight: 600 },

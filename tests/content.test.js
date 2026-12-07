@@ -156,8 +156,10 @@ function createContentHarness(options = {}) {
   let panelHandlers = null;
   window.__ZenSpect = {
     CSS: "",
+    env: { isChrome: false, shortcutSettingsHint: "about:addons → Manage Extension Shortcuts" },
     utils: {
-      forcePseudoStates: (el, states) => forcedCalls.push({ el, states })
+      forcePseudoStates: (el, states) => forcedCalls.push({ el, states }),
+      setSafeMarkup: (target, markup) => target.setHTML(markup)
     },
     createOverlay: () => ({
       draw: (el, opts) => drawCalls.push({ el, opts }),

@@ -2,8 +2,9 @@
   window.__ZenSpect = window.__ZenSpect || {};
 
   window.__ZenSpect.createPanel = (shadow, handlers) => {
-    const { num, fmtPx, rgbToHex, getContrast, getSelector, getUniqueSelector, getReactComponent, getReactDetails, buildCssSnippet, getMatchedCssRules, highlightCss, getCssValueSuggestions, getPageAudit, getSourceFileContent, normalizePinnedOutlineSettings } =
+    const { num, fmtPx, rgbToHex, getContrast, getSelector, getUniqueSelector, getReactComponent, getReactDetails, buildCssSnippet, getMatchedCssRules, highlightCss, getCssValueSuggestions, getPageAudit, getSourceFileContent, normalizePinnedOutlineSettings, setSafeMarkup } =
       window.__ZenSpect.utils;
+    const env = window.__ZenSpect.env || { isChrome: false, shortcutSettingsHint: "about:addons → Manage Extension Shortcuts" };
 
     const panel = shadow.getElementById("panel");
     const topbar = shadow.getElementById("topbar");
@@ -19,25 +20,7 @@
     let lastInspect = { el: null, isPinned: false };
     let forcedPseudoStates = new Set();
     const SAVED_OVERRIDES_KEY = "zenspectSavedOverrides";
-    const createMarkupSanitizer = () => new Sanitizer({
-          elements: [
-            "a", "article", "b", "br", "button", "code", "details", "div", "h3", "header", "i", "img",
-            "input", "label", "li", "option", "output", "pre", "section", "select", "small", "span",
-            "strong", "summary", "ul",
-            { name: "svg", namespace: "http://www.w3.org/2000/svg", attributes: ["viewBox"] },
-            { name: "path", namespace: "http://www.w3.org/2000/svg", attributes: ["d"] },
-            { name: "circle", namespace: "http://www.w3.org/2000/svg", attributes: ["cx", "cy", "r"] },
-            { name: "rect", namespace: "http://www.w3.org/2000/svg", attributes: ["x", "y", "rx"] }
-          ],
-          attributes: [
-            "alt", "aria-atomic", "aria-expanded", "aria-hidden", "aria-label", "aria-live", "aria-pressed",
-            "autocomplete", "charset", "checked", "class", "disabled", "height", "href", "id", "loading",
-            "max", "min", "name", "placeholder", "referrerpolicy", "rel", "role", "selected", "spellcheck",
-            "src", "step", "style", "tabindex", "target", "title", "type", "value", "width",
-          ]
-        });
-    const markupSanitizer = createMarkupSanitizer();
-    const setMarkup = (target, markup) => target.setHTML(markup, { sanitizer: markupSanitizer });
+    const setMarkup = (target, markup) => setSafeMarkup(target, markup);
     const renderSettings = async () => {
       viewMode = "settings";
       const store = (typeof browser !== "undefined" && browser.storage && browser.storage.local) || null;
@@ -59,7 +42,7 @@
           <label class="settings-field"><span>Opacity <output id="settings-outline-opacity-value">${pinnedOutline.opacity}%</output></span><input id="settings-outline-opacity" type="range" min="0" max="100" step="1" value="${pinnedOutline.opacity}"></label>
         </div>
         <div class="settings-field"><span>Toggle shortcut</span><button id="settings-shortcut" class="btn-secondary">Customize in browser settings</button></div>
-        <div class="source-empty">Shortcut: Alt+Shift+Z by default. Change it in Firefox’s extension shortcut settings.</div>
+        <div class="source-empty">Shortcut: Alt+Shift+Z by default. Change it in ${env.isChrome ? "Chrome’s" : "Firefox’s"} extension shortcut settings (${escapeHtml(env.shortcutSettingsHint)}).</div>
       </div>`);
       bodyEl.querySelector("#settings-back")?.addEventListener("click", () => { viewMode = "inspect"; renderInspect(lastInspect.el, lastInspect.isPinned); });
       bodyEl.querySelector("#settings-font-size")?.addEventListener("change", async (event) => {
@@ -97,7 +80,7 @@
       });
       bodyEl.querySelector("#settings-shortcut")?.addEventListener("click", async () => {
         try { await browser.commands.openShortcutSettings(); }
-        catch { showToast("Open about:addons → Manage Extension Shortcuts"); }
+        catch { showToast(`Open ${env.shortcutSettingsHint}`); }
       });
     };
     const collapsed = new Set();
