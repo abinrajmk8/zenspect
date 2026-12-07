@@ -1,6 +1,6 @@
 # ZenSpect User Guide
 
-ZenSpect is a page inspector for Zen Browser. It runs in the current tab and adds a floating panel above the page. It does not send page contents or inspection data to a server.
+ZenSpect is a page inspector for Chrome, Firefox, and Zen Browser. It runs in the current tab and adds a floating panel above the page. It does not send page contents or inspection data to a server.
 
 ## Start and stop
 
@@ -20,7 +20,7 @@ Use **Alt+Shift+Z** or the ZenSpect toolbar button to open or close the inspecto
 
 The interface starts in VS Code Light+ or Dark+ according to the browser's system color preference. Use the sun/moon button to switch themes for the current inspector session.
 
-Settings include interface font size, hover overlay opacity, and pinned outline visibility, color, thickness, and opacity. The default keyboard shortcut can be changed in Zen Browser's extension shortcut settings.
+Settings include interface font size, hover overlay opacity, and pinned outline visibility, color, thickness, and opacity. The default keyboard shortcut can be changed in the browser's extension shortcut settings: `about:addons → Manage Extension Shortcuts` in Firefox/Zen Browser or `chrome://extensions/shortcuts` in Chrome.
 
 ## Local data
 

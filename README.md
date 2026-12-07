@@ -1,9 +1,10 @@
 # ZenSpect
 
-**Inspect, understand, and tune the page in front of you.** ZenSpect is a lightweight developer-tools extension for [Zen Browser](https://zen-browser.app/). Explore an element's structure, styles, layout, and accessibility without leaving the page.
+**Inspect, understand, and tune the page in front of you.** ZenSpect is a lightweight developer-tools extension for [Zen Browser](https://zen-browser.app/), Firefox, and Chrome. Explore an element's structure, styles, layout, and accessibility without leaving the page.
 
-![Version 1.0.0](https://img.shields.io/badge/version-1.0.0-007acc)
+![Version 1.1.0](https://img.shields.io/badge/version-1.1.0-007acc)
 ![Firefox WebExtension](https://img.shields.io/badge/platform-Firefox%20WebExtension-ff7139)
+![Chrome Extension](https://img.shields.io/badge/platform-Chrome%20Extension-4285f4)
 
 Enjoying ZenSpect? [Sponsor its development on GitHub](https://github.com/sponsors/abinrajmk8).
 
@@ -41,7 +42,7 @@ Hover to inspect an element's selector, dimensions, typography, colors, and box 
 
 ## Availability
 
-ZenSpect does not yet have a public AMO listing or a signed download. Once a release package is available, it will be linked from [GitHub Releases](https://github.com/abinrajmk8/zenspect/releases).
+ZenSpect does not yet have public store listings or signed downloads. Until release packages are available, load a local build as described in the [development guide](docs/DEVELOPMENT.md). Release packages will be linked from [GitHub Releases](https://github.com/abinrajmk8/zenspect/releases).
 
 ## Privacy and permissions
 
@@ -60,14 +61,23 @@ The extension requests:
 
 ## Compatibility and limitations
 
-ZenSpect is built as a Manifest V3 Firefox WebExtension for Zen Browser. React source discovery depends on the debug information exposed by the inspected page; production pages may not provide enough data. Accessibility and pseudo-state checks are best-effort diagnostics and do not replace browser DevTools or assistive-technology testing.
+ZenSpect is a Manifest V3 extension for Chrome, Firefox, and Zen Browser. Firefox uses the standard background script entry point; Chrome uses a Manifest V3 service worker. The shared source uses a small compatibility layer so both browsers run the same inspector code. React source discovery depends on the debug information exposed by the inspected page; production pages may not provide enough data. Accessibility and pseudo-state checks are best-effort diagnostics and do not replace browser DevTools or assistive-technology testing.
+
+Chrome's extension shortcut settings live at `chrome://extensions/shortcuts`; Firefox's live under `about:addons → Manage Extension Shortcuts`.
 
 ## Development
 
-The extension has no build step or runtime dependencies. Run the automated tests with Node.js:
+The extension has no runtime dependencies. Run the automated tests with Node.js:
 
 ```sh
 node --test
+```
+
+Build browser-specific folders for local loading or packaging:
+
+```sh
+node scripts/build.mjs          # dist/firefox + dist/chrome
+node scripts/build.mjs chrome   # only dist/chrome
 ```
 
 ## License
