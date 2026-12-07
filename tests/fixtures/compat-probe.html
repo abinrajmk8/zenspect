@@ -1,0 +1,168 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>ZenSpect Chrome compatibility probe</title>
+</head>
+<body>
+  <div id="compat-results" hidden></div>
+  <script>
+    const probeParams = new URLSearchParams(location.search);
+    if (!probeParams.has("native")) {
+      try { delete window.Sanitizer; } catch (_) {}
+      try { delete Element.prototype.setHTML; } catch (_) {}
+      try { delete ShadowRoot.prototype.setHTML; } catch (_) {}
+    }
+    const probeChrome = {
+      runtime: { id: "compat-probe", getURL: (path) => path },
+      storage: {
+        local: {
+          async get() { return {}; },
+          async set() {},
+          async remove() {}
+        }
+      }
+    };
+    window.chrome = probeChrome;
+    delete window.browser;
+  </script>
+  <script src="../../src/browser-compat.js"></script>
+  <script src="../../src/utils.js"></script>
+  <script>
+    (() => {
+      const results = [];
+      const assert = (condition, message) => { if (!condition) throw new Error(message); };
+      const eq = (actual, expected, message) => assert(actual === expected, `${message}: expected ${expected}, got ${actual}`);
+      const check = (title, fn) => {
+        try { fn(); results.push({ title, pass: true, error: "" }); }
+        catch (error) { results.push({ title, pass: false, error: error.message }); }
+      };
+      const utils = window.__ZenSpect.utils;
+      const target = document.createElement("div");
+      document.body.appendChild(target);
+      const markup = (html) => {
+        target.replaceChildren();
+        utils.setSafeMarkup(target, html);
+        return target;
+      };
+
+      check("compat maps chrome to browser and marks the environment", () => {
+        assert(window.browser === window.chrome, "browser was not mapped to chrome");
+        assert(window.__ZenSpect.env.api === window.chrome, "env.api is not chrome");
+        assert(window.__ZenSpect.env.isChrome === true, "env.isChrome is false");
+        assert(window.__ZenSpect.env.isFirefox === false, "env.isFirefox is true");
+        assert(window.__ZenSpect.env.name === "chrome", "env.name is not chrome");
+        assert(window.__ZenSpect.env.shortcutSettingsHint === "chrome://extensions/shortcuts", "wrong shortcut hint");
+      });
+
+      check("fallback mode is active when native sanitizer APIs are missing", () => {
+        if (probeParams.has("native")) {
+          assert(typeof window.Sanitizer === "function", "native Sanitizer should be available");
+          assert(typeof Element.prototype.setHTML === "function", "native setHTML should be available");
+        } else {
+          assert(typeof window.Sanitizer === "undefined", "Sanitizer should be removed");
+          assert(typeof Element.prototype.setHTML === "undefined", "Element.setHTML should be removed");
+          assert(typeof ShadowRoot.prototype.setHTML === "undefined", "ShadowRoot.setHTML should be removed");
+        }
+      });
+
+      check("markup keeps interactive UI elements and data/aria attributes", () => {
+        const root = markup(`
+          <div id="safe" data-zone="root" aria-label="panel">
+            <button id="save" class="primary" data-action="save" aria-pressed="false">Save</button>
+            <label for="field">Field</label>
+            <input id="field" type="text" placeholder="Type" value="hello" disabled>
+            <select id="choice"><option value="one" selected>One</option></select>
+            <details open><summary>More</summary><span>Body</span></details>
+          </div>`);
+        assert(Boolean(root.querySelector("#safe")), "root div missing");
+        assert(Boolean(root.querySelector("#save")), "button missing");
+        eq(root.querySelector("#save").dataset.action, "save", "data-action lost");
+        eq(root.querySelector("#save").getAttribute("aria-pressed"), "false", "aria-pressed lost");
+        eq(root.querySelector("#safe").getAttribute("aria-label"), "panel", "aria-label lost");
+        eq(root.querySelector("#field").getAttribute("placeholder"), "Type", "placeholder lost");
+        eq(root.querySelector("#field").getAttribute("value"), "hello", "value lost");
+        assert(root.querySelector("#field").hasAttribute("disabled"), "disabled lost");
+        assert(Boolean(root.querySelector("option[selected]")), "selected lost");
+        assert(Boolean(root.querySelector("details[open]")), "open lost");
+      });
+
+      check("markup removes scripts, frames, styles, and event handlers", () => {
+        window.__probePwned = false;
+        const root = markup(`
+          <div id="outer" onclick="window.__probePwned = true">
+            <script>window.__probePwned = true;<\/script>
+            <iframe src="https://example.test"></iframe>
+            <style>body { display: none; }</style>
+            <span id="keep" onmouseover="window.__probePwned = true">Keep</span>
+          </div>`);
+        eq(window.__probePwned, false, "markup executed script");
+        assert(Boolean(root.querySelector("#outer")), "outer div missing");
+        eq(root.querySelector("#outer").hasAttribute("onclick"), false, "onclick kept");
+        eq(root.querySelector("#keep").hasAttribute("onmouseover"), false, "onmouseover kept");
+        eq(root.querySelector("script"), null, "script kept");
+        eq(root.querySelector("iframe"), null, "iframe kept");
+        eq(root.querySelector("style"), null, "style kept");
+        assert(Boolean(root.querySelector("#keep")), "allowed span missing");
+      });
+
+      check("markup rejects unsafe URLs but keeps safe links and inline images", () => {
+        const root = markup(`
+          <a id="unsafe" href="javascript:alert(1)">Unsafe</a>
+          <a id="safe" href="https://example.test/docs" target="_blank" rel="noopener noreferrer">Safe</a>
+          <img id="bad-image" src="javascript:alert(1)" alt="Bad">
+          <img id="data-image" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==" alt="Data">`);
+        eq(root.querySelector("#unsafe").hasAttribute("href"), false, "javascript: href kept");
+        eq(root.querySelector("#safe").getAttribute("href"), "https://example.test/docs", "safe href lost");
+        eq(root.querySelector("#safe").getAttribute("target"), "_blank", "target lost");
+        eq(root.querySelector("#bad-image").hasAttribute("src"), false, "javascript: src kept");
+        eq(root.querySelector("#data-image").getAttribute("src").startsWith("data:image/gif"), true, "data image lost");
+      });
+
+      check("markup strips script-bearing style declarations", () => {
+        const root = markup(`<span id="styled" style="color: red; background-image: url(javascript:alert(1)); width: expression(alert(1))">Styled</span>`);
+        const style = root.querySelector("#styled").getAttribute("style") || "";
+        assert(!/javascript\s*:/i.test(style), `javascript kept in style: ${style}`);
+        assert(!/expression\s*\(/i.test(style), `expression kept in style: ${style}`);
+      });
+
+      check("markup preserves SVG namespaces and attributes", () => {
+        const namespace = "http://www.w3.org/2000/svg";
+        const root = markup(`<svg id="icon" viewBox="0 0 20 20"><circle id="dot" cx="10" cy="10" r="3.5"></circle><path id="line" d="M1 1L2 2"></path></svg>`);
+        const svg = root.querySelector("#icon");
+        const circle = root.querySelector("#dot");
+        eq(svg.namespaceURI, namespace, "svg namespace lost");
+        eq(circle.namespaceURI, namespace, "circle namespace lost");
+        eq(svg.getAttribute("viewBox"), "0 0 20 20", "viewBox lost");
+        eq(circle.getAttribute("cx"), "10", "cx lost");
+        eq(circle.getAttribute("r"), "3.5", "r lost");
+        eq(root.querySelector("#line").getAttribute("d"), "M1 1L2 2", "path d lost");
+      });
+
+      check("markup renders inside a shadow root", () => {
+        const host = document.createElement("div");
+        document.body.appendChild(host);
+        const shadow = host.attachShadow({ mode: "open" });
+        utils.setSafeMarkup(shadow, `<div id="inside"><span data-value="1" aria-label="Shadow">Shadow</span></div>`);
+        assert(Boolean(shadow.querySelector("#inside")), "shadow root markup missing");
+        eq(shadow.querySelector("span").dataset.value, "1", "shadow data attribute lost");
+        eq(shadow.querySelector("span").getAttribute("aria-label"), "Shadow", "shadow aria attribute lost");
+      });
+
+      check("markup escapes text and selector-derived content", () => {
+        const root = markup(`<div id="text">&lt;img src=x onerror=alert(1)&gt;</div>`);
+        eq(root.querySelector("#text").textContent, "<img src=x onerror=alert(1)>", "text was not preserved as text");
+        eq(root.querySelector("#text").children.length, 0, "text was parsed as an element");
+      });
+
+      const out = document.getElementById("compat-results");
+      out.replaceChildren(...results.map((item) => {
+        const line = document.createElement("div");
+        line.textContent = `${item.pass ? "PASS" : "FAIL"}  ${item.title}${item.error ? ` — ${item.error}` : ""}`;
+        return line;
+      }));
+      out.hidden = false;
+    })();
+  </script>
+</body>
+</html>
